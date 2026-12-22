@@ -13,6 +13,8 @@ const DEFAULT_CONNECTION_OPTIONS = {
   connectTimeoutMS: 5000,
   socketTimeoutMS: 45000,
   maxPoolSize: 10,
+  autoCreate: false,
+  autoIndex: false,
 };
 
 let connectionPromise = null;

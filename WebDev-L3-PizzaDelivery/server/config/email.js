@@ -1,0 +1,147 @@
+const PLACEHOLDER_PATTERNS = [/<.*>/, /your[-_]/i, /change[-_]?me/i, /placeholder/i];
+
+function parseBoolean(value, defaultValue = false) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value !== 'string') return defaultValue;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return defaultValue;
+}
+
+function parseBoundedInt(value, defaultValue, min, max) {
+  if (value === undefined || value === null || value === '') return defaultValue;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    return null;
+  }
+  return parsed;
+}
+
+function isPlaceholder(value) {
+  return typeof value === 'string' && PLACEHOLDER_PATTERNS.some((p) => p.test(value));
+}
+
+function normalizeFrontendUrl(rawUrl) {
+  const candidate = (rawUrl || 'http://localhost:5173').trim();
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function validateEmailConfig(config) {
+  if (!config.frontendUrl) {
+    return {
+      ...config,
+      valid: false,
+      validationError: 'FRONTEND_URL must be a valid http:// or https:// URL.',
+    };
+  }
+
+  if (config.verificationExpiresMinutes === null) {
+    return {
+      ...config,
+      valid: false,
+      validationError: 'EMAIL_VERIFICATION_EXPIRES_MINUTES must be an integer between 5 and 1440.',
+    };
+  }
+
+  if (config.resendCooldownSeconds === null) {
+    return {
+      ...config,
+      valid: false,
+      validationError:
+        'EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS must be an integer between 1 and 3600.',
+    };
+  }
+
+  if (!config.enabled) {
+    return {
+      ...config,
+      valid: true,
+      validationError: null,
+    };
+  }
+
+  if (config.transport !== 'smtp') {
+    return {
+      ...config,
+      valid: false,
+      validationError: 'EMAIL_TRANSPORT must be set to "smtp" when email delivery is enabled.',
+    };
+  }
+
+  if (
+    !config.smtp.host ||
+    isPlaceholder(config.smtp.host) ||
+    config.smtp.port === null ||
+    !config.smtp.user ||
+    isPlaceholder(config.smtp.user) ||
+    !config.smtp.pass ||
+    isPlaceholder(config.smtp.pass) ||
+    !config.from ||
+    isPlaceholder(config.from)
+  ) {
+    return {
+      ...config,
+      valid: false,
+      validationError:
+        'Valid SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and EMAIL_FROM are required when EMAIL_ENABLED=true.',
+    };
+  }
+
+  return {
+    ...config,
+    valid: true,
+    validationError: null,
+  };
+}
+
+function loadEmailConfig(env = process.env) {
+  const rawConfig = {
+    enabled: parseBoolean(env.EMAIL_ENABLED, false),
+    transport: (env.EMAIL_TRANSPORT || 'smtp').trim().toLowerCase(),
+    smtp: Object.freeze({
+      host: (env.SMTP_HOST || '').trim(),
+      port: parseBoundedInt(env.SMTP_PORT, 587, 1, 65535),
+      secure: parseBoolean(env.SMTP_SECURE, false),
+      user: (env.SMTP_USER || '').trim(),
+      pass: env.SMTP_PASS || '',
+      connectionTimeoutMs: 10000,
+      greetingTimeoutMs: 10000,
+      socketTimeoutMs: 15000,
+      tls: Object.freeze({
+        rejectUnauthorized: true,
+        minVersion: 'TLSv1.2',
+      }),
+    }),
+    from: (env.EMAIL_FROM || 'PIZZA RUSH <no-reply@pizzarush.local>').trim(),
+    frontendUrl: normalizeFrontendUrl(env.FRONTEND_URL),
+    verificationExpiresMinutes: parseBoundedInt(
+      env.EMAIL_VERIFICATION_EXPIRES_MINUTES,
+      60,
+      5,
+      1440
+    ),
+    resendCooldownSeconds: parseBoundedInt(
+      env.EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS,
+      60,
+      1,
+      3600
+    ),
+  };
+
+  return Object.freeze(validateEmailConfig(rawConfig));
+}
+
+module.exports = {
+  loadEmailConfig,
+  validateEmailConfig,
+  normalizeFrontendUrl,
+};

@@ -1,0 +1,55 @@
+const { rateLimit } = require('express-rate-limit');
+
+function createJsonRateLimiter({ windowMs, max, message }) {
+  return rateLimit({
+    windowMs,
+    limit: max,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    handler(_req, res) {
+      res.status(429).json({
+        success: false,
+        code: 'RATE_LIMITED',
+        message,
+      });
+    },
+  });
+}
+
+function createAuthRateLimiters(overrides = {}) {
+  const registerWindowMs = overrides.registerWindowMs || 15 * 60 * 1000;
+  const registerMax = overrides.registerMax || 5;
+  const loginWindowMs = overrides.loginWindowMs || 15 * 60 * 1000;
+  const loginMax = overrides.loginMax || 10;
+  const verifyWindowMs = overrides.verifyWindowMs || 15 * 60 * 1000;
+  const verifyMax = overrides.verifyMax || 10;
+  const resendWindowMs = overrides.resendWindowMs || 15 * 60 * 1000;
+  const resendMax = overrides.resendMax || 5;
+
+  return {
+    registerLimiter: createJsonRateLimiter({
+      windowMs: registerWindowMs,
+      max: registerMax,
+      message: 'Too many registration attempts. Please try again later.',
+    }),
+    loginLimiter: createJsonRateLimiter({
+      windowMs: loginWindowMs,
+      max: loginMax,
+      message: 'Too many login attempts. Please try again later.',
+    }),
+    verifyLimiter: createJsonRateLimiter({
+      windowMs: verifyWindowMs,
+      max: verifyMax,
+      message: 'Too many email verification attempts. Please try again later.',
+    }),
+    resendLimiter: createJsonRateLimiter({
+      windowMs: resendWindowMs,
+      max: resendMax,
+      message: 'Too many verification resend requests. Please try again later.',
+    }),
+  };
+}
+
+module.exports = {
+  createAuthRateLimiters,
+};
