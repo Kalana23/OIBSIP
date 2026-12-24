@@ -34,12 +34,20 @@ function signAccessToken(userId, authConfig, options = {}) {
     });
   }
 
-  // Strictly minimal JWT payload bound to validated credentialVersion (cv):
-  // never includes passwords, hashes, email, or untrusted role claims.
+  const sessionId = typeof options.sessionId === 'string' ? options.sessionId.trim() : '';
+  if (!sessionId || sessionId.length < 16) {
+    throw new AppError(500, 'Unable to issue authentication token.', {
+      code: 'TOKEN_ISSUE_ERROR',
+    });
+  }
+
+  // Strictly minimal JWT payload bound to validated credentialVersion (cv) and sessionId (sid):
+  // never includes passwords, hashes, email, refresh tokens, or untrusted role claims.
   return jwt.sign(
     {
       type: 'access',
       cv: credentialVersion,
+      sid: sessionId,
     },
     authConfig.jwtAccessSecret,
     {
@@ -53,7 +61,7 @@ function signAccessToken(userId, authConfig, options = {}) {
   );
 }
 
-function verifyAccessToken(token, authConfig) {
+function verifyAccessToken(token, authConfig, options = {}) {
   assertValidAuthConfig(authConfig);
 
   if (typeof token !== 'string' || token.trim().length === 0) {
@@ -67,10 +75,11 @@ function verifyAccessToken(token, authConfig) {
       algorithms: [JWT_ALGORITHM],
       issuer: authConfig.jwtIssuer,
       audience: authConfig.jwtAudience,
+      ignoreExpiration: Boolean(options.ignoreExpiration),
       complete: false,
     });
 
-    // Reject legacy or malformed tokens missing required claims (including integer cv >= 0).
+    // Reject legacy or malformed tokens missing required claims (including integer cv >= 0 and sid).
     if (
       !decoded ||
       typeof decoded !== 'object' ||
@@ -79,7 +88,9 @@ function verifyAccessToken(token, authConfig) {
       !mongoose.Types.ObjectId.isValid(decoded.sub) ||
       typeof decoded.cv !== 'number' ||
       !Number.isInteger(decoded.cv) ||
-      decoded.cv < 0
+      decoded.cv < 0 ||
+      typeof decoded.sid !== 'string' ||
+      decoded.sid.trim().length < 16
     ) {
       throw new AppError(401, 'Invalid authentication token.', {
         code: 'TOKEN_INVALID',

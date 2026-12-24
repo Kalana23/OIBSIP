@@ -29,6 +29,10 @@ function createAuthRateLimiters(overrides = {}) {
   const forgotPasswordMax = overrides.forgotPasswordMax || 5;
   const resetPasswordWindowMs = overrides.resetPasswordWindowMs || 15 * 60 * 1000;
   const resetPasswordMax = overrides.resetPasswordMax || 10;
+  const refreshWindowMs = overrides.refreshWindowMs || 15 * 60 * 1000;
+  const refreshMax = overrides.refreshMax || 30;
+  const logoutWindowMs = overrides.logoutWindowMs || 15 * 60 * 1000;
+  const logoutMax = overrides.logoutMax || 30;
 
   return {
     registerLimiter: createJsonRateLimiter({
@@ -60,6 +64,16 @@ function createAuthRateLimiters(overrides = {}) {
       windowMs: resetPasswordWindowMs,
       max: resetPasswordMax,
       message: 'Too many password reset attempts. Please try again later.',
+    }),
+    refreshLimiter: createJsonRateLimiter({
+      windowMs: refreshWindowMs,
+      max: refreshMax,
+      message: 'Too many session refresh requests. Please try again later.',
+    }),
+    logoutLimiter: createJsonRateLimiter({
+      windowMs: logoutWindowMs,
+      max: logoutMax,
+      message: 'Too many logout requests. Please try again later.',
     }),
   };
 }

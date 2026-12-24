@@ -10,6 +10,7 @@ mongoose.set('autoIndex', false);
 
 const UserBase = require('../models/User');
 const AuthTokenBase = require('../models/AuthToken');
+const AuthSessionBase = require('../models/AuthSession');
 const { createApp } = require('../app');
 const { loadAuthConfig } = require('../config/auth');
 const { loadEmailConfig } = require('../config/email');
@@ -79,7 +80,11 @@ async function stopEphemeralServer(server) {
 }
 
 async function requestJson(url, options = {}) {
-  const headers = { ...(options.headers || {}) };
+  const headers = {
+    Origin: 'http://localhost:5173',
+    'X-CSRF-Protection': '1',
+    ...(options.headers || {}),
+  };
   let body = options.body;
   if (body !== undefined && typeof body !== 'string') {
     headers['Content-Type'] = headers['Content-Type'] || 'application/json';
@@ -115,6 +120,7 @@ test.before(async () => {
   envHandle = await startIsolatedReplicaSet({
     User: UserBase.schema,
     AuthToken: AuthTokenBase.schema,
+    AuthSession: AuthSessionBase.schema,
   });
 
   mainTransport = createInMemoryMailTransport();

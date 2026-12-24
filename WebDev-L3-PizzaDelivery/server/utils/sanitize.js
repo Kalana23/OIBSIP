@@ -19,7 +19,9 @@ function redactSensitiveText(input) {
     .replace(/mongodb(\+srv)?:\/\/[^\s"'`]+/gi, '[REDACTED_MONGODB_URI]')
     .replace(/Bearer\s+[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+/gi, 'Bearer [REDACTED_JWT]')
     .replace(/eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+/g, '[REDACTED_JWT]')
-    .replace(/\$scrypt\$[^\s"'`]+/g, '[REDACTED_HASH]');
+    .replace(/\$scrypt\$[^\s"'`]+/g, '[REDACTED_HASH]')
+    .replace(/(pizza_rush_rt|refreshToken)=[^;\s"'`]+/gi, '$1=[REDACTED_COOKIE]')
+    .replace(/\b[a-f0-9]{64}\b/gi, '[REDACTED_HEX_TOKEN]');
 }
 
 module.exports = {

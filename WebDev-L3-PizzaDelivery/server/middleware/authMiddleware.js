@@ -2,7 +2,7 @@ const AppError = require('../utils/appError');
 const { verifyAccessToken } = require('../utils/jwt');
 const { sanitizeUser } = require('../utils/sanitize');
 
-function createAuthMiddleware({ UserModel, authConfig }) {
+function createAuthMiddleware({ UserModel, AuthSessionModel, authConfig }) {
   function requireAuthEnabled(_req, _res, next) {
     if (!authConfig || !authConfig.enabled) {
       return next(
@@ -100,7 +100,43 @@ function createAuthMiddleware({ UserModel, authConfig }) {
         );
       }
 
+      // Validate active server-side session bound to sid, user, credentialVersion, and explicit expirations.
+      const now = new Date();
+      const session = await AuthSessionModel.findOne({
+        sessionId: payload.sid,
+        user: user._id,
+      });
+
+      if (!session || session.revokedAt !== null) {
+        return next(
+          new AppError(401, 'Authentication session has been revoked. Please sign in again.', {
+            code: 'SESSION_REVOKED',
+          })
+        );
+      }
+
+      if (session.credentialVersion !== currentCredentialVersion) {
+        return next(
+          new AppError(401, 'Authentication session is no longer valid. Please sign in again.', {
+            code: 'TOKEN_REVOKED',
+          })
+        );
+      }
+
+      if (session.expiresAt <= now || session.idleExpiresAt <= now) {
+        return next(
+          new AppError(401, 'Authentication session has expired. Please sign in again.', {
+            code: 'SESSION_EXPIRED',
+          })
+        );
+      }
+
       req.user = sanitizeUser(user);
+      req.authSession = {
+        sessionId: session.sessionId,
+        familyId: session.familyId,
+        credentialVersion: currentCredentialVersion,
+      };
       return next();
     } catch (error) {
       return next(error);

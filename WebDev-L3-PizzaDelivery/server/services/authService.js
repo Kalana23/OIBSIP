@@ -1,7 +1,8 @@
+const crypto = require('node:crypto');
 const AppError = require('../utils/appError');
 const { hashPassword, verifyPassword, verifyDummyPassword } = require('../utils/password');
 const { generateRawToken, hashToken } = require('../utils/token');
-const { signAccessToken } = require('../utils/jwt');
+const { signAccessToken, verifyAccessToken } = require('../utils/jwt');
 const { sanitizeUser } = require('../utils/sanitize');
 const { createBoundedEmailDispatcher } = require('../utils/emailDispatcher');
 
@@ -17,6 +18,7 @@ const GENERIC_FORGOT_PASSWORD_MESSAGE =
 const EMAIL_VERIFICATION_PURPOSE = 'email_verification';
 const PASSWORD_RESET_PURPOSE = 'password_reset';
 const DEFAULT_PASSWORD_RESET_MAX_PER_HOUR = 5;
+const RAW_REFRESH_TOKEN_REGEX = /^[a-f0-9]{64}$/i;
 
 function getCredentialVersion(user) {
   return typeof user.credentialVersion === 'number' && Number.isInteger(user.credentialVersion)
@@ -34,6 +36,7 @@ function credentialVersionFilter(expectedVersion) {
 function createAuthService({
   UserModel,
   AuthTokenModel,
+  AuthSessionModel,
   authConfig,
   emailConfig,
   emailService,
@@ -49,6 +52,32 @@ function createAuthService({
     (emailConfig && emailConfig.passwordResetExpiresMinutes) || 15;
   const passwordResetCooldownMs =
     ((emailConfig && emailConfig.passwordResetCooldownSeconds) || 60) * 1000;
+  const absoluteSessionMs =
+    (authConfig && authConfig.sessionAbsoluteMs) || 7 * 24 * 60 * 60 * 1000;
+  const idleSessionMs =
+    (authConfig && authConfig.sessionIdleMs) || 24 * 60 * 60 * 1000;
+
+  async function commitFamilyRevocation(familyId, reason) {
+    const txSession = await UserModel.db.startSession();
+    try {
+      await txSession.withTransaction(async () => {
+        const txNow = new Date();
+        await AuthSessionModel.updateMany(
+          { familyId },
+          {
+            $set: {
+              revokedAt: txNow,
+              revocationReason: reason,
+            },
+            $unset: { currentRefreshTokenHash: '' },
+          },
+          { session: txSession }
+        );
+      });
+    } finally {
+      await txSession.endSession();
+    }
+  }
 
   async function registerUser({ fullName, email, password }) {
     const normalizedEmail = email.trim().toLowerCase();
@@ -56,14 +85,12 @@ function createAuthService({
 
     const existingUser = await UserModel.findOne({ email: normalizedEmail }).select('_id');
     if (existingUser) {
-      // Constant-time mitigation; never modify existing credentials or leak existence.
       await verifyDummyPassword(password);
       return {
         message: GENERIC_REGISTRATION_MESSAGE,
       };
     }
 
-    // Perform CPU/memory-hard hashing outside any MongoDB transaction.
     const passwordHash = await hashPassword(password);
     const rawToken = generateRawToken();
     const tokenHash = hashToken(rawToken);
@@ -107,7 +134,6 @@ function createAuthService({
         committedUser = createdUser;
       });
     } catch (error) {
-      // Concurrent duplicate registration: return generic response without altering existing account.
       if (error && error.code === 11000) {
         return {
           message: GENERIC_REGISTRATION_MESSAGE,
@@ -118,7 +144,6 @@ function createAuthService({
       await session.endSession();
     }
 
-    // Deliver verification email strictly outside the retriable database transaction.
     if (committedUser && emailService) {
       try {
         await emailService.sendVerificationEmail({
@@ -127,7 +152,7 @@ function createAuthService({
           rawToken,
         });
       } catch (_deliveryError) {
-        // Account remains unverified and eligible for secure resend; error already sanitized/logged.
+        // Account remains unverified and eligible for secure resend.
       }
     }
 
@@ -172,7 +197,6 @@ function createAuthService({
       });
     }
 
-    // Require proof of original registration password to prevent account pre-hijacking.
     const passwordMatches = await verifyPassword(password, user.passwordHash);
     if (!passwordMatches) {
       throw new AppError(401, 'Invalid email verification credentials.', {
@@ -204,7 +228,6 @@ function createAuthService({
           });
         }
 
-        // Ensure account status, verification status, and passwordHash did not change mid-flight.
         const activatedUser = await UserModel.findOneAndUpdate(
           {
             _id: user._id,
@@ -227,7 +250,6 @@ function createAuthService({
           });
         }
 
-        // Invalidate any other unused verification tokens for this user.
         await AuthTokenModel.updateMany(
           {
             user: user._id,
@@ -243,7 +265,6 @@ function createAuthService({
       await session.endSession();
     }
 
-    // Do not issue a JWT automatically; customer must sign in normally.
     return {
       message: 'Email verified successfully. You may now sign in.',
     };
@@ -284,8 +305,6 @@ function createAuthService({
         shouldSendEmail = false;
         const txNow = new Date();
 
-        // Write-lock the User document inside the transaction to serialize concurrent resends
-        // and guarantee account & password state have not changed.
         const lockedUser = await UserModel.findOneAndUpdate(
           {
             _id: user._id,
@@ -312,7 +331,6 @@ function createAuthService({
           return;
         }
 
-        // Atomically invalidate all previous unused verification tokens before issuing a new one.
         await AuthTokenModel.updateMany(
           {
             user: user._id,
@@ -341,7 +359,6 @@ function createAuthService({
       await session.endSession();
     }
 
-    // Send email outside the retriable database transaction.
     if (shouldSendEmail && emailService) {
       try {
         await emailService.sendVerificationEmail({
@@ -350,7 +367,7 @@ function createAuthService({
           rawToken,
         });
       } catch (_deliveryError) {
-        // Sanitized error already logged; return generic response.
+        // Return generic response.
       }
     }
 
@@ -364,7 +381,6 @@ function createAuthService({
 
     const user = await UserModel.findOne({ email: normalizedEmail });
     if (!user || user.accountStatus !== 'active' || !user.isEmailVerified) {
-      // Perform constant work (no account lock, no token issuance, identical HTTP 202 response).
       hashToken(generateRawToken());
       return {
         message: GENERIC_FORGOT_PASSWORD_MESSAGE,
@@ -381,7 +397,6 @@ function createAuthService({
         shouldSendEmail = false;
         const txNow = new Date();
 
-        // Serialize concurrent reset requests for the same account without locking the account.
         const lockedUser = await UserModel.findOneAndUpdate(
           {
             _id: user._id,
@@ -396,7 +411,6 @@ function createAuthService({
           return;
         }
 
-        // Enforce per-account cooldown (default 60s).
         const latestResetToken = await AuthTokenModel.findOne({
           user: user._id,
           purpose: PASSWORD_RESET_PURPOSE,
@@ -411,7 +425,6 @@ function createAuthService({
           return;
         }
 
-        // Enforce per-account hourly issuance ceiling without locking the user's account.
         const oneHourAgo = new Date(txNow.getTime() - 60 * 60 * 1000);
         const recentCount = await AuthTokenModel.countDocuments({
           user: user._id,
@@ -423,7 +436,6 @@ function createAuthService({
           return;
         }
 
-        // Invalidate all prior unused password_reset tokens before issuing the replacement.
         await AuthTokenModel.updateMany(
           {
             user: user._id,
@@ -452,7 +464,6 @@ function createAuthService({
       await session.endSession();
     }
 
-    // Bounded asynchronous email dispatch outside the transaction to preserve uniform response timing.
     if (shouldSendEmail && emailService) {
       emailDispatcher.dispatch('password_reset_email', () =>
         emailService.sendPasswordResetEmail({
@@ -506,8 +517,6 @@ function createAuthService({
 
     const expectedPasswordHash = user.passwordHash;
     const expectedCredentialVersion = getCredentialVersion(user);
-
-    // Hash new password using hardened OWASP scrypt outside any MongoDB transaction.
     const newPasswordHash = await hashPassword(newPassword);
 
     let changedAtIso = null;
@@ -538,8 +547,6 @@ function createAuthService({
           await testHooks.beforePasswordResetCommit({ user, consumedToken, session });
         }
 
-        // Recheck account state, password hash, and credentialVersion atomically inside the transaction;
-        // increment credentialVersion to invalidate all previously issued access JWTs while preserving role & verification.
         const updatedUser = await UserModel.findOneAndUpdate(
           {
             _id: user._id,
@@ -576,13 +583,28 @@ function createAuthService({
           { session }
         );
 
+        // Revoke all active AuthSessions and refresh tokens atomically with password reset.
+        await AuthSessionModel.updateMany(
+          {
+            user: user._id,
+            revokedAt: null,
+          },
+          {
+            $set: {
+              revokedAt: txNow,
+              revocationReason: 'password_reset',
+            },
+            $unset: { currentRefreshTokenHash: '' },
+          },
+          { session }
+        );
+
         changedAtIso = txNow.toISOString();
       });
     } finally {
       await session.endSession();
     }
 
-    // Dispatch security notification strictly after transaction commit; failure never rolls back the reset.
     if (changedAtIso && emailService) {
       emailDispatcher.dispatch('password_changed_notification', () =>
         emailService.sendPasswordChangedEmail({
@@ -593,13 +615,12 @@ function createAuthService({
       );
     }
 
-    // Never auto-authenticate or return a JWT after password reset.
     return {
       message: 'Password has been reset successfully. Please sign in with your new password.',
     };
   }
 
-  async function loginUser({ email, password }) {
+  async function loginUser({ email, password, deviceMetadata = {} }) {
     const normalizedEmail = email.trim().toLowerCase();
 
     const user = await UserModel.findOne({ email: normalizedEmail }).select('+passwordHash');
@@ -636,31 +657,441 @@ function createAuthService({
       await testHooks.afterLoginPasswordVerified({ user });
     }
 
-    // Protect against concurrent login/reset race: confirm passwordHash and credentialVersion
-    // did not change while scrypt verification was running before issuing the JWT.
-    const stillValidUser = await UserModel.findOne({
-      _id: user._id,
-      passwordHash: validatedPasswordHash,
-      credentialVersion: credentialVersionFilter(validatedCredentialVersion),
-      accountStatus: 'active',
-      isEmailVerified: true,
-    });
+    const sessionId = crypto.randomUUID();
+    const familyId = crypto.randomUUID();
+    const rawRefreshToken = generateRawToken();
+    const refreshTokenHash = hashToken(rawRefreshToken);
 
-    if (!stillValidUser) {
-      throw new AppError(401, 'Invalid email or password.', {
-        code: 'INVALID_CREDENTIALS',
+    let persistedUser = null;
+    let cookieMaxAgeMs = idleSessionMs;
+
+    const txSession = await UserModel.db.startSession();
+    try {
+      await txSession.withTransaction(async () => {
+        const txNow = new Date();
+
+        // Atomically verify credentials & write-lock User to prevent session creation
+        // using credentials invalidated by a concurrent password reset or logout-all.
+        const stillValidUser = await UserModel.findOneAndUpdate(
+          {
+            _id: user._id,
+            passwordHash: validatedPasswordHash,
+            credentialVersion: credentialVersionFilter(validatedCredentialVersion),
+            accountStatus: 'active',
+            isEmailVerified: true,
+          },
+          { $set: { updatedAt: txNow } },
+          { returnDocument: 'after', session: txSession }
+        );
+
+        if (!stillValidUser) {
+          throw new AppError(401, 'Invalid email or password.', {
+            code: 'INVALID_CREDENTIALS',
+          });
+        }
+
+        const expiresAt = new Date(txNow.getTime() + absoluteSessionMs);
+        const idleExpiresAt = new Date(Math.min(txNow.getTime() + idleSessionMs, expiresAt.getTime()));
+        cookieMaxAgeMs = Math.max(0, idleExpiresAt.getTime() - txNow.getTime());
+
+        if (testHooks && typeof testHooks.beforeLoginSessionCreate === 'function') {
+          await testHooks.beforeLoginSessionCreate({ user: stillValidUser, session: txSession });
+        }
+
+        await AuthSessionModel.create(
+          [
+            {
+              user: stillValidUser._id,
+              sessionId,
+              familyId,
+              credentialVersion: validatedCredentialVersion,
+              currentRefreshTokenHash: refreshTokenHash,
+              consumedRefreshTokenHashes: [],
+              rotationCount: 0,
+              lastActivityAt: txNow,
+              expiresAt,
+              idleExpiresAt,
+              cleanupAt: expiresAt,
+              deviceMetadata: {
+                userAgent: deviceMetadata.userAgent || '',
+                ipHash: deviceMetadata.ipHash || '',
+              },
+            },
+          ],
+          { session: txSession }
+        );
+
+        persistedUser = stillValidUser;
       });
+    } finally {
+      await txSession.endSession();
     }
 
-    const accessToken = signAccessToken(stillValidUser._id, authConfig, {
+    const accessToken = signAccessToken(persistedUser._id, authConfig, {
       credentialVersion: validatedCredentialVersion,
+      sessionId,
     });
 
     return {
       accessToken,
       tokenType: 'Bearer',
       expiresIn: authConfig.jwtAccessExpiresIn,
-      user: sanitizeUser(stillValidUser),
+      user: sanitizeUser(persistedUser),
+      // Delivered ONLY via HttpOnly cookie by the controller; never serialized in JSON body.
+      refreshToken: rawRefreshToken,
+      cookieMaxAgeMs,
+    };
+  }
+
+  async function refreshSession({ rawRefreshToken, deviceMetadata = {} }) {
+    if (typeof rawRefreshToken !== 'string' || !RAW_REFRESH_TOKEN_REGEX.test(rawRefreshToken.trim())) {
+      throw new AppError(401, 'Invalid or missing refresh token.', {
+        code: 'REFRESH_TOKEN_INVALID',
+      });
+    }
+
+    const presentedHash = hashToken(rawRefreshToken);
+    const now = new Date();
+
+    const sessionDoc = await AuthSessionModel.findOne({
+      $or: [
+        { currentRefreshTokenHash: presentedHash },
+        { consumedRefreshTokenHashes: presentedHash },
+      ],
+    }).select('+currentRefreshTokenHash +consumedRefreshTokenHashes');
+
+    if (!sessionDoc) {
+      throw new AppError(401, 'Invalid or expired refresh token.', {
+        code: 'REFRESH_TOKEN_INVALID',
+      });
+    }
+
+    // Strict token reuse detection: commit entire family revocation BEFORE throwing 401.
+    const isReusedToken =
+      Array.isArray(sessionDoc.consumedRefreshTokenHashes) &&
+      sessionDoc.consumedRefreshTokenHashes.includes(presentedHash);
+
+    if (isReusedToken) {
+      await commitFamilyRevocation(sessionDoc.familyId, 'token_reuse');
+      throw new AppError(401, 'Refresh token reuse detected. Session has been revoked.', {
+        code: 'TOKEN_REUSE_DETECTED',
+      });
+    }
+
+    if (sessionDoc.revokedAt !== null) {
+      throw new AppError(401, 'Session has been revoked. Please sign in again.', {
+        code: 'SESSION_REVOKED',
+      });
+    }
+
+    if (sessionDoc.expiresAt <= now || sessionDoc.idleExpiresAt <= now) {
+      throw new AppError(401, 'Session has expired. Please sign in again.', {
+        code: 'SESSION_EXPIRED',
+      });
+    }
+
+    const user = await UserModel.findById(sessionDoc.user);
+    if (!user) {
+      await commitFamilyRevocation(sessionDoc.familyId, 'account_inactive');
+      throw new AppError(401, 'Invalid session.', {
+        code: 'SESSION_REVOKED',
+      });
+    }
+
+    if (user.accountStatus !== 'active') {
+      await commitFamilyRevocation(sessionDoc.familyId, 'account_inactive');
+      throw new AppError(403, 'Your account is not active. Please contact support.', {
+        code: 'ACCOUNT_INACTIVE',
+      });
+    }
+
+    if (!user.isEmailVerified) {
+      await commitFamilyRevocation(sessionDoc.familyId, 'account_inactive');
+      throw new AppError(403, 'Email verification is required.', {
+        code: 'EMAIL_NOT_VERIFIED',
+      });
+    }
+
+    const currentCv = getCredentialVersion(user);
+    if (sessionDoc.credentialVersion !== currentCv) {
+      await commitFamilyRevocation(sessionDoc.familyId, 'password_reset');
+      throw new AppError(401, 'Session credentials are no longer valid. Please sign in again.', {
+        code: 'TOKEN_REVOKED',
+      });
+    }
+
+    const newRawRefreshToken = generateRawToken();
+    const newRefreshTokenHash = hashToken(newRawRefreshToken);
+    let rotated = null;
+    let latestUser = null;
+    let cookieMaxAgeMs = 0;
+
+    const txSession = await UserModel.db.startSession();
+    try {
+      await txSession.withTransaction(async () => {
+        rotated = null;
+        const txNow = new Date();
+
+        // Serialize against concurrent logout-all and password reset by write-locking User.
+        const lockedUser = await UserModel.findOneAndUpdate(
+          {
+            _id: user._id,
+            accountStatus: 'active',
+            isEmailVerified: true,
+            credentialVersion: credentialVersionFilter(currentCv),
+          },
+          { $set: { updatedAt: txNow } },
+          { returnDocument: 'after', session: txSession }
+        );
+
+        if (!lockedUser) {
+          throw new AppError(401, 'Session is no longer valid. Please sign in again.', {
+            code: 'SESSION_REVOKED',
+          });
+        }
+
+        if (testHooks && typeof testHooks.beforeRefreshCommit === 'function') {
+          await testHooks.beforeRefreshCommit({ sessionDoc, user: lockedUser, session: txSession });
+        }
+
+        // Strictly preserve original absolute expiresAt; extend idleExpiresAt capped at expiresAt.
+        const nextIdleExpiresAt = new Date(
+          Math.min(txNow.getTime() + idleSessionMs, sessionDoc.expiresAt.getTime())
+        );
+        cookieMaxAgeMs = Math.max(0, nextIdleExpiresAt.getTime() - txNow.getTime());
+
+        const updateFields = {
+          currentRefreshTokenHash: newRefreshTokenHash,
+          lastActivityAt: txNow,
+          idleExpiresAt: nextIdleExpiresAt,
+        };
+        if (deviceMetadata.userAgent || deviceMetadata.ipHash) {
+          updateFields.deviceMetadata = {
+            userAgent: deviceMetadata.userAgent || (sessionDoc.deviceMetadata && sessionDoc.deviceMetadata.userAgent) || '',
+            ipHash: deviceMetadata.ipHash || (sessionDoc.deviceMetadata && sessionDoc.deviceMetadata.ipHash) || '',
+          };
+        }
+
+        rotated = await AuthSessionModel.findOneAndUpdate(
+          {
+            _id: sessionDoc._id,
+            currentRefreshTokenHash: presentedHash,
+            revokedAt: null,
+            credentialVersion: currentCv,
+            expiresAt: { $gt: txNow },
+            idleExpiresAt: { $gt: txNow },
+          },
+          {
+            $set: updateFields,
+            $push: { consumedRefreshTokenHashes: presentedHash },
+            $inc: { rotationCount: 1 },
+          },
+          { returnDocument: 'after', session: txSession }
+        );
+
+        latestUser = lockedUser;
+      });
+    } finally {
+      await txSession.endSession();
+    }
+
+    // If atomic match failed (concurrent refresh or concurrent logout/reset), inspect committed state.
+    if (!rotated) {
+      const refreshedDoc = await AuthSessionModel.findById(sessionDoc._id).select(
+        '+currentRefreshTokenHash +consumedRefreshTokenHashes'
+      );
+
+      if (
+        refreshedDoc &&
+        Array.isArray(refreshedDoc.consumedRefreshTokenHashes) &&
+        refreshedDoc.consumedRefreshTokenHashes.includes(presentedHash)
+      ) {
+        // Concurrent double-rotation of the same token -> revoke entire family and commit before 401.
+        await commitFamilyRevocation(sessionDoc.familyId, 'token_reuse');
+        throw new AppError(401, 'Refresh token reuse detected. Session has been revoked.', {
+          code: 'TOKEN_REUSE_DETECTED',
+        });
+      }
+
+      throw new AppError(401, 'Session has been revoked or expired. Please sign in again.', {
+        code: 'SESSION_REVOKED',
+      });
+    }
+
+    const accessToken = signAccessToken(latestUser._id, authConfig, {
+      credentialVersion: currentCv,
+      sessionId: rotated.sessionId,
+    });
+
+    return {
+      accessToken,
+      tokenType: 'Bearer',
+      expiresIn: authConfig.jwtAccessExpiresIn,
+      user: sanitizeUser(latestUser),
+      refreshToken: newRawRefreshToken,
+      cookieMaxAgeMs,
+    };
+  }
+
+  async function logoutCurrentSession({ authorizationHeader, rawRefreshToken }) {
+    let bearerPayload = null;
+
+    if (typeof authorizationHeader === 'string' && authorizationHeader.trim().length > 0) {
+      const parts = authorizationHeader.trim().split(/\s+/);
+      if (parts.length !== 2 || parts[0] !== 'Bearer' || !parts[1]) {
+        throw new AppError(401, 'Invalid authorization header format.', {
+          code: 'TOKEN_INVALID',
+        });
+      }
+
+      try {
+        bearerPayload = verifyAccessToken(parts[1], authConfig, { ignoreExpiration: false });
+      } catch (err) {
+        if (err && err.code === 'TOKEN_EXPIRED') {
+          // Allow logout when access token is expired ONLY if a valid matching refresh cookie is also present.
+          if (!rawRefreshToken) {
+            throw err;
+          }
+          bearerPayload = verifyAccessToken(parts[1], authConfig, { ignoreExpiration: true });
+          bearerPayload._wasExpired = true;
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    let cookieSession = null;
+    if (typeof rawRefreshToken === 'string' && rawRefreshToken.trim().length > 0) {
+      if (!RAW_REFRESH_TOKEN_REGEX.test(rawRefreshToken.trim())) {
+        if (!bearerPayload || bearerPayload._wasExpired) {
+          throw new AppError(401, 'Invalid refresh token.', {
+            code: 'REFRESH_TOKEN_INVALID',
+          });
+        }
+      } else {
+        const presentedHash = hashToken(rawRefreshToken);
+        cookieSession = await AuthSessionModel.findOne({
+          $or: [
+            { currentRefreshTokenHash: presentedHash },
+            { consumedRefreshTokenHashes: presentedHash },
+          ],
+        });
+      }
+    }
+
+    // If access token was expired and cookie did not resolve to a session, reject proof of ownership.
+    if (bearerPayload && bearerPayload._wasExpired && !cookieSession) {
+      throw new AppError(401, 'Valid refresh session is required when access token is expired.', {
+        code: 'SESSION_OWNERSHIP_REQUIRED',
+      });
+    }
+
+    // Prevent mixing credentials belonging to different sessions or accounts.
+    if (bearerPayload && cookieSession) {
+      if (
+        String(cookieSession.user) !== String(bearerPayload.sub) ||
+        cookieSession.sessionId !== bearerPayload.sid
+      ) {
+        throw new AppError(403, 'Session ownership mismatch.', {
+          code: 'SESSION_OWNERSHIP_MISMATCH',
+        });
+      }
+    }
+
+    let targetSession = cookieSession;
+    if (!targetSession && bearerPayload && !bearerPayload._wasExpired) {
+      targetSession = await AuthSessionModel.findOne({
+        sessionId: bearerPayload.sid,
+        user: bearerPayload.sub,
+      });
+    }
+
+    // Idempotent logout when already logged out / cookie absent / session already revoked.
+    if (!targetSession) {
+      return {
+        message: 'Logged out successfully.',
+        revoked: false,
+      };
+    }
+
+    const txSession = await UserModel.db.startSession();
+    try {
+      await txSession.withTransaction(async () => {
+        const txNow = new Date();
+        await AuthSessionModel.updateMany(
+          {
+            familyId: targetSession.familyId,
+            user: targetSession.user,
+            revokedAt: null,
+          },
+          {
+            $set: {
+              revokedAt: txNow,
+              revocationReason: 'logout',
+            },
+            $unset: { currentRefreshTokenHash: '' },
+          },
+          { session: txSession }
+        );
+      });
+    } finally {
+      await txSession.endSession();
+    }
+
+    return {
+      message: 'Logged out successfully.',
+      revoked: true,
+    };
+  }
+
+  async function logoutAllDevices({ userId }) {
+    const txSession = await UserModel.db.startSession();
+    try {
+      await txSession.withTransaction(async () => {
+        const txNow = new Date();
+
+        // Atomically increment credentialVersion ONLY for the authenticated user to globally
+        // invalidate all active access JWTs and block stale concurrent login/refresh races.
+        const updatedUser = await UserModel.findOneAndUpdate(
+          {
+            _id: userId,
+            accountStatus: 'active',
+            isEmailVerified: true,
+          },
+          {
+            $inc: { credentialVersion: 1 },
+            $set: { updatedAt: txNow },
+          },
+          { returnDocument: 'after', session: txSession }
+        );
+
+        if (!updatedUser) {
+          throw new AppError(401, 'Unable to revoke sessions for this account.', {
+            code: 'ACCOUNT_INACTIVE',
+          });
+        }
+
+        await AuthSessionModel.updateMany(
+          {
+            user: userId,
+            revokedAt: null,
+          },
+          {
+            $set: {
+              revokedAt: txNow,
+              revocationReason: 'logout_all',
+            },
+            $unset: { currentRefreshTokenHash: '' },
+          },
+          { session: txSession }
+        );
+      });
+    } finally {
+      await txSession.endSession();
+    }
+
+    return {
+      message: 'Logged out from all devices successfully.',
     };
   }
 
@@ -671,6 +1102,9 @@ function createAuthService({
     requestPasswordReset,
     resetPassword,
     loginUser,
+    refreshSession,
+    logoutCurrentSession,
+    logoutAllDevices,
   };
 }
 

@@ -5,17 +5,19 @@ const { loadAuthConfig } = require('./config/auth');
 const { loadEmailConfig } = require('./config/email');
 const UserDefaultModel = require('./models/User');
 const AuthTokenDefaultModel = require('./models/AuthToken');
+const AuthSessionDefaultModel = require('./models/AuthSession');
 const { createEmailService } = require('./services/emailService');
 const { createBoundedEmailDispatcher } = require('./utils/emailDispatcher');
 const { createAuthService } = require('./services/authService');
 const { createAuthController } = require('./controllers/authController');
 const { createAuthMiddleware } = require('./middleware/authMiddleware');
 const { createAuthRateLimiters } = require('./middleware/rateLimiter');
+const { createCsrfProtection } = require('./middleware/csrfProtection');
 const { rejectNoSqlInjection } = require('./middleware/validateRequest');
 const { createAuthRouter } = require('./routes/authRoutes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
-const ALLOWED_ORIGINS = ['http://localhost:5173'];
+const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173'];
 
 function createApp(options = {}) {
   const app = express();
@@ -23,13 +25,20 @@ function createApp(options = {}) {
   const emailConfig = options.emailConfig || loadEmailConfig();
   const UserModel = (options.models && options.models.User) || UserDefaultModel;
   const AuthTokenModel = (options.models && options.models.AuthToken) || AuthTokenDefaultModel;
+  const AuthSessionModel =
+    (options.models && options.models.AuthSession) || AuthSessionDefaultModel;
   const pingDb = options.pingDb || pingDatabase;
+  const allowedOrigins =
+    (authConfig && Array.isArray(authConfig.corsAllowedOrigins) && authConfig.corsAllowedOrigins.length > 0
+      ? [...authConfig.corsAllowedOrigins]
+      : DEFAULT_ALLOWED_ORIGINS);
 
   app.disable('x-powered-by');
   app.use(
     cors({
-      origin: ALLOWED_ORIGINS,
+      origin: allowedOrigins,
       credentials: true,
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Protection'],
     })
   );
   app.use(express.json({ limit: options.jsonBodyLimit || '16kb' }));
@@ -89,12 +98,12 @@ function createApp(options = {}) {
       emailConfig,
       transport: options.emailTransport || null,
     });
-
   const emailDispatcher = options.emailDispatcher || createBoundedEmailDispatcher();
 
   const authService = createAuthService({
     UserModel,
     AuthTokenModel,
+    AuthSessionModel,
     authConfig,
     emailConfig,
     emailService,
@@ -102,10 +111,16 @@ function createApp(options = {}) {
     passwordResetMaxPerHour: options.passwordResetMaxPerHour,
     testHooks: options.testHooks || null,
   });
-  const authController = createAuthController({ authService });
-  const authMiddleware = createAuthMiddleware({ UserModel, authConfig });
+  const authController = createAuthController({ authService, authConfig });
+  const authMiddleware = createAuthMiddleware({ UserModel, AuthSessionModel, authConfig });
   const rateLimiters = createAuthRateLimiters(options.rateLimitConfig);
-  const authRouter = createAuthRouter({ authController, authMiddleware, rateLimiters });
+  const csrfProtection = createCsrfProtection(allowedOrigins);
+  const authRouter = createAuthRouter({
+    authController,
+    authMiddleware,
+    rateLimiters,
+    csrfProtection,
+  });
 
   app.use('/api/auth', authRouter);
 
@@ -121,5 +136,5 @@ function createApp(options = {}) {
 
 module.exports = {
   createApp,
-  ALLOWED_ORIGINS,
+  ALLOWED_ORIGINS: DEFAULT_ALLOWED_ORIGINS,
 };
