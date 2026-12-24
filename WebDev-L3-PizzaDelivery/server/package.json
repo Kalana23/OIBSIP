@@ -4,12 +4,13 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node --test tests/models.offline.test.js tests/models.integration.test.js tests/auth.integration.test.js tests/emailVerification.integration.test.js tests/smtpSafety.test.js",
+    "test": "node --test tests/models.offline.test.js tests/models.integration.test.js tests/auth.integration.test.js tests/emailVerification.integration.test.js tests/smtpSafety.test.js tests/passwordReset.integration.test.js",
     "test:offline": "node --test tests/models.offline.test.js",
     "test:integration": "node --test tests/models.integration.test.js",
     "test:auth": "node --test tests/auth.integration.test.js",
     "test:email": "node --test tests/emailVerification.integration.test.js",
     "test:smtp": "node --test tests/smtpSafety.test.js",
+    "test:password-reset": "node --test tests/passwordReset.integration.test.js",
     "smtp:smoke": "node scripts/smtpSmokeTest.js",
     "dev": "node --watch server.js",
     "start": "node server.js"

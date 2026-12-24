@@ -56,6 +56,23 @@ const userSchema = new Schema(
       },
       default: 'active',
     },
+    // Monotonically incremented on password resets/credential changes to invalidate prior JWTs.
+    credentialVersion: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: [0, 'Credential version cannot be negative.'],
+      validate: {
+        validator(value) {
+          return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+        },
+        message: 'Credential version must be a non-negative integer.',
+      },
+    },
+    passwordChangedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,

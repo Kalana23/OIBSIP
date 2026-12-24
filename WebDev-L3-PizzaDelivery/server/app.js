@@ -6,6 +6,7 @@ const { loadEmailConfig } = require('./config/email');
 const UserDefaultModel = require('./models/User');
 const AuthTokenDefaultModel = require('./models/AuthToken');
 const { createEmailService } = require('./services/emailService');
+const { createBoundedEmailDispatcher } = require('./utils/emailDispatcher');
 const { createAuthService } = require('./services/authService');
 const { createAuthController } = require('./controllers/authController');
 const { createAuthMiddleware } = require('./middleware/authMiddleware');
@@ -89,12 +90,16 @@ function createApp(options = {}) {
       transport: options.emailTransport || null,
     });
 
+  const emailDispatcher = options.emailDispatcher || createBoundedEmailDispatcher();
+
   const authService = createAuthService({
     UserModel,
     AuthTokenModel,
     authConfig,
     emailConfig,
     emailService,
+    emailDispatcher,
+    passwordResetMaxPerHour: options.passwordResetMaxPerHour,
     testHooks: options.testHooks || null,
   });
   const authController = createAuthController({ authService });

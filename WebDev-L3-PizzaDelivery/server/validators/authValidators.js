@@ -26,6 +26,12 @@ const existingPasswordSchema = z
   .min(1, 'Password is required.')
   .max(128, 'Password cannot exceed 128 characters.');
 
+const rawTokenSchema = z
+  .string({ message: 'Token must be a string.' })
+  .trim()
+  .min(16, 'Invalid token.')
+  .max(256, 'Invalid token.');
+
 const registerSchema = z
   .object({
     fullName: z
@@ -47,11 +53,7 @@ const loginSchema = z
 
 const verifyEmailSchema = z
   .object({
-    token: z
-      .string({ message: 'Verification token must be a string.' })
-      .trim()
-      .min(16, 'Invalid verification token.')
-      .max(256, 'Invalid verification token.'),
+    token: rawTokenSchema,
     password: existingPasswordSchema,
   })
   .strict();
@@ -63,9 +65,24 @@ const resendVerificationSchema = z
   })
   .strict();
 
+const forgotPasswordSchema = z
+  .object({
+    email: normalizedEmailSchema,
+  })
+  .strict();
+
+const resetPasswordSchema = z
+  .object({
+    token: rawTokenSchema,
+    newPassword: strongPasswordSchema,
+  })
+  .strict();
+
 module.exports = {
   registerSchema,
   loginSchema,
   verifyEmailSchema,
   resendVerificationSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
 };

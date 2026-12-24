@@ -13,7 +13,7 @@ function assertValidAuthConfig(authConfig) {
   }
 }
 
-function signAccessToken(userId, authConfig) {
+function signAccessToken(userId, authConfig, options = {}) {
   assertValidAuthConfig(authConfig);
 
   const subject = String(userId);
@@ -23,10 +23,23 @@ function signAccessToken(userId, authConfig) {
     });
   }
 
-  // Strictly minimal JWT payload: no password, hash, email, or untrusted role claims.
+  const credentialVersion = options.credentialVersion;
+  if (
+    typeof credentialVersion !== 'number' ||
+    !Number.isInteger(credentialVersion) ||
+    credentialVersion < 0
+  ) {
+    throw new AppError(500, 'Unable to issue authentication token.', {
+      code: 'TOKEN_ISSUE_ERROR',
+    });
+  }
+
+  // Strictly minimal JWT payload bound to validated credentialVersion (cv):
+  // never includes passwords, hashes, email, or untrusted role claims.
   return jwt.sign(
     {
       type: 'access',
+      cv: credentialVersion,
     },
     authConfig.jwtAccessSecret,
     {
@@ -57,12 +70,16 @@ function verifyAccessToken(token, authConfig) {
       complete: false,
     });
 
+    // Reject legacy or malformed tokens missing required claims (including integer cv >= 0).
     if (
       !decoded ||
       typeof decoded !== 'object' ||
       decoded.type !== 'access' ||
       typeof decoded.sub !== 'string' ||
-      !mongoose.Types.ObjectId.isValid(decoded.sub)
+      !mongoose.Types.ObjectId.isValid(decoded.sub) ||
+      typeof decoded.cv !== 'number' ||
+      !Number.isInteger(decoded.cv) ||
+      decoded.cv < 0
     ) {
       throw new AppError(401, 'Invalid authentication token.', {
         code: 'TOKEN_INVALID',

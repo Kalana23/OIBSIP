@@ -4,6 +4,8 @@ const {
   loginSchema,
   verifyEmailSchema,
   resendVerificationSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
 } = require('../validators/authValidators');
 const { rejectNoSqlInjection, validateBody } = require('../middleware/validateRequest');
 
@@ -34,6 +36,22 @@ function createAuthRouter({ authController, authMiddleware, rateLimiters }) {
     rejectNoSqlInjection,
     validateBody(resendVerificationSchema),
     authController.resendVerification
+  );
+
+  router.post(
+    '/forgot-password',
+    rateLimiters.forgotPasswordLimiter,
+    rejectNoSqlInjection,
+    validateBody(forgotPasswordSchema),
+    authController.forgotPassword
+  );
+
+  router.post(
+    '/reset-password',
+    rateLimiters.resetPasswordLimiter,
+    rejectNoSqlInjection,
+    validateBody(resetPasswordSchema),
+    authController.resetPassword
   );
 
   router.post(

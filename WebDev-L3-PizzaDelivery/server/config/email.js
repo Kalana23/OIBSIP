@@ -96,6 +96,22 @@ function validateEmailConfig(config) {
     };
   }
 
+  if (config.passwordResetExpiresMinutes === null) {
+    return {
+      ...config,
+      valid: false,
+      validationError: 'PASSWORD_RESET_EXPIRES_MINUTES must be an integer between 5 and 120.',
+    };
+  }
+
+  if (config.passwordResetCooldownSeconds === null) {
+    return {
+      ...config,
+      valid: false,
+      validationError: 'PASSWORD_RESET_COOLDOWN_SECONDS must be an integer between 1 and 3600.',
+    };
+  }
+
   if (!config.enabled) {
     return {
       ...config,
@@ -178,6 +194,18 @@ function loadEmailConfig(env = process.env) {
     ),
     resendCooldownSeconds: parseBoundedInt(
       env.EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS,
+      60,
+      1,
+      3600
+    ),
+    passwordResetExpiresMinutes: parseBoundedInt(
+      env.PASSWORD_RESET_EXPIRES_MINUTES,
+      15,
+      5,
+      120
+    ),
+    passwordResetCooldownSeconds: parseBoundedInt(
+      env.PASSWORD_RESET_COOLDOWN_SECONDS,
       60,
       1,
       3600

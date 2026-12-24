@@ -2,6 +2,8 @@ const nodemailer = require('nodemailer');
 const AppError = require('../utils/appError');
 const { buildVerificationEmail } = require('../templates/verifyEmail.template');
 const { buildSmtpTestEmail } = require('../templates/smtpTestEmail.template');
+const { buildPasswordResetEmail } = require('../templates/resetPassword.template');
+const { buildPasswordChangedEmail } = require('../templates/passwordChanged.template');
 const { redactSensitiveText } = require('../utils/sanitize');
 
 function sanitizeMailError(error, secrets = []) {
@@ -76,6 +78,11 @@ function createEmailService({ emailConfig, transport = null }) {
     return `${emailConfig.frontendUrl}/verify-email#token=${encodeURIComponent(rawToken)}`;
   }
 
+  function buildPasswordResetLink(rawToken) {
+    // Carry token in URL fragment (#token=...) using trusted configured FRONTEND_URL only.
+    return `${emailConfig.frontendUrl}/reset-password#token=${encodeURIComponent(rawToken)}`;
+  }
+
   async function verifyTransport() {
     const transporter = getTransporter();
     const start = Date.now();
@@ -102,16 +109,14 @@ function createEmailService({ emailConfig, transport = null }) {
       expiresMinutes: emailConfig.verificationExpiresMinutes,
     });
 
-    const mailOptions = {
-      from: emailConfig.from,
-      to,
-      subject,
-      html,
-      text,
-    };
-
     try {
-      const info = await transporter.sendMail(mailOptions);
+      const info = await transporter.sendMail({
+        from: emailConfig.from,
+        to,
+        subject,
+        html,
+        text,
+      });
       return {
         sent: true,
         messageId: info && info.messageId ? String(info.messageId) : null,
@@ -120,6 +125,64 @@ function createEmailService({ emailConfig, transport = null }) {
       const safeMsg = sanitizeMailError(error, getSecretList());
       console.error(`[EMAIL] Verification email delivery failed: ${safeMsg}`);
       throw new AppError(502, 'Unable to deliver verification email at this time.', {
+        code: 'EMAIL_DELIVERY_FAILED',
+      });
+    }
+  }
+
+  async function sendPasswordResetEmail({ to, fullName, rawToken }) {
+    const transporter = getTransporter();
+    const resetUrl = buildPasswordResetLink(rawToken);
+    const { subject, html, text } = buildPasswordResetEmail({
+      fullName,
+      resetUrl,
+      expiresMinutes: emailConfig.passwordResetExpiresMinutes,
+    });
+
+    try {
+      const info = await transporter.sendMail({
+        from: emailConfig.from,
+        to,
+        subject,
+        html,
+        text,
+      });
+      return {
+        sent: true,
+        messageId: info && info.messageId ? String(info.messageId) : null,
+      };
+    } catch (error) {
+      const safeMsg = sanitizeMailError(error, getSecretList());
+      console.error(`[EMAIL] Password reset email delivery failed: ${safeMsg}`);
+      throw new AppError(502, 'Unable to deliver password reset email at this time.', {
+        code: 'EMAIL_DELIVERY_FAILED',
+      });
+    }
+  }
+
+  async function sendPasswordChangedEmail({ to, fullName, changedAtIso }) {
+    const transporter = getTransporter();
+    const { subject, html, text } = buildPasswordChangedEmail({
+      fullName,
+      changedAtIso,
+    });
+
+    try {
+      const info = await transporter.sendMail({
+        from: emailConfig.from,
+        to,
+        subject,
+        html,
+        text,
+      });
+      return {
+        sent: true,
+        messageId: info && info.messageId ? String(info.messageId) : null,
+      };
+    } catch (error) {
+      const safeMsg = sanitizeMailError(error, getSecretList());
+      console.error(`[EMAIL] Password changed notification failed: ${safeMsg}`);
+      throw new AppError(502, 'Unable to deliver security notification at this time.', {
         code: 'EMAIL_DELIVERY_FAILED',
       });
     }
@@ -160,9 +223,12 @@ function createEmailService({ emailConfig, transport = null }) {
 
   return {
     sendVerificationEmail,
+    sendPasswordResetEmail,
+    sendPasswordChangedEmail,
     sendSmtpTestEmail,
     verifyTransport,
     buildVerificationLink,
+    buildPasswordResetLink,
   };
 }
 

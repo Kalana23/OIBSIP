@@ -87,6 +87,19 @@ function createAuthMiddleware({ UserModel, authConfig }) {
         );
       }
 
+      const currentCredentialVersion =
+        typeof user.credentialVersion === 'number' && Number.isInteger(user.credentialVersion)
+          ? user.credentialVersion
+          : 0;
+
+      if (payload.cv !== currentCredentialVersion) {
+        return next(
+          new AppError(401, 'Authentication session is no longer valid. Please sign in again.', {
+            code: 'TOKEN_REVOKED',
+          })
+        );
+      }
+
       req.user = sanitizeUser(user);
       return next();
     } catch (error) {
