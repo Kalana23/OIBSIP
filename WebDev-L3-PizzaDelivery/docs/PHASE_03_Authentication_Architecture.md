@@ -83,10 +83,16 @@ server/
 
 ---
 
-## 5. Pending Capabilities (Upcoming Steps)
+## 5. Phase 03 Completion Status & Remaining Capabilities
 
-- Password reset token issuance and reset flow
-- Refresh-token rotation, revocation, and logout endpoints
-- Controlled administrator provisioning and explicit Atlas index synchronization
-- Real SMTP provider configuration & live delivery testing
-- Frontend authentication & `/verify-email` UI integration
+### Completed in Phase 03 (Steps 10–15)
+- **Step 11 & 11B:** Password-bound email verification, resend cooldown, and real Gmail SMTP delivery verification ([PHASE_03_Email_Verification_Architecture.md](./PHASE_03_Email_Verification_Architecture.md))
+- **Step 12:** Forgot/reset password flow, `credentialVersion` JWT invalidation, and security notifications ([PHASE_03_Password_Reset_Architecture.md](./PHASE_03_Password_Reset_Architecture.md))
+- **Step 13:** Rotating `HttpOnly` refresh tokens, reuse-triggered family revocation, single-session logout, and logout-all ([PHASE_03_Session_Management_Architecture.md](./PHASE_03_Session_Management_Architecture.md))
+- **Step 14A–14C:** Live Atlas schema/index provisioning (`3` auth collections, `14` indexes) and controlled live Atlas + Gmail E2E verification (`25 / 25 PASS`)
+- **Step 15:** React frontend authentication UI (`/register`, `/login`, `/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password`, `/account`, `/admin`), memory-only JWT client, single-flight cross-tab refresh coordination (`navigator.locks` + `BroadcastChannel`), immediate URL fragment stripping, and `ProtectedRoute` / `AdminRoute` guards ([PHASE_03_Step_15_Frontend_Authentication_Report.md](./PHASE_03_Step_15_Frontend_Authentication_Report.md))
+
+### Pending Capabilities (Upcoming Phases)
+- Controlled administrator account provisioning workflow
+- Live real-browser end-to-end QA with explicitly activated local auth
+- Phase 04/05 pizza catalog, custom pizza builder, order checkout, payment verification, and admin inventory management

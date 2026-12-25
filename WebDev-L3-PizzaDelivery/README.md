@@ -8,36 +8,36 @@ PIZZA RUSH is a full-stack MERN pizza delivery web application being built in st
 
 ## Technology Stack
 
-- **Frontend (`client/`):** React `19`, Vite `8`
-- **Backend (`server/`):** Node.js (CommonJS), Express `5`, CORS, `dotenv`
-- **Database & ODM:** MongoDB Atlas (Replica Set, database `pizza_rush`), Mongoose `9`
-- **Testing:** Node.js built-in test runner (`node --test`) for offline schema validation and isolated temporary local MongoDB replica-set integration testing
+- **Frontend (`client/`):** React `19`, React Router `7`, Vite `8`, `oxlint`, Vitest + React Testing Library (`jsdom`)
+- **Backend (`server/`):** Node.js (CommonJS), Express `5`, Mongoose `9`, Zod `4`, `jsonwebtoken`, Nodemailer `10`, `express-rate-limit`, CORS, `dotenv`
+- **Database:** MongoDB Atlas (Replica Set, database `pizza_rush`, `TLSv1.3`)
+- **Testing:** Node.js built-in test runner (`node --test`) with isolated temporary local MongoDB replica sets (`server/`) and Vitest + Testing Library (`client/`)
 
 ---
 
-## Current Development Status (Phase 02 Foundation Complete)
+## Current Development Status (Phase 02 Complete & Phase 03 Authentication Complete)
 
 ### Implemented & Verified
-- **Frontend Scaffold:** React + Vite development server running on `http://localhost:5173`.
-- **Express Backend Server (`server/server.js`):**
-  - `GET /` — API metadata endpoint
-  - `GET /api/health` — Process liveness endpoint
-  - `GET /api/ready` — Live MongoDB readiness probe (`HTTP 200` when connected & pingable; `HTTP 503` when unavailable)
-  - Strict CORS allowlist (`http://localhost:5173`) and centralized JSON `404` / `400` / `500` error handling
-- **Database Layer (`server/config/db.js`):** Reusable Mongoose connection manager with timeout handling, duplicate-connection guard, credential-redacted logging, ping, and topology checks.
-- **Database Schemas & Models (`server/models/`):**
-  - `User`, `AuthToken`, `Ingredient`, `Pizza`, `Order`, `Payment`, `StockMovement`, `Reservation`
-  - Consistent integer minor currency units, inventory constraints, separated payment/fulfillment statuses, and index definitions
-- **Automated Database Test Suites (`server/tests/`):**
-  - Offline schema/validation suite (`models.offline.test.js`)
-  - Isolated local MongoDB replica-set CRUD, index, TTL, transaction commit/rollback, concurrency, and idempotency suite (`models.integration.test.js`)
+- **Express Backend Server (`server/server.js`, `server/app.js`):**
+  - `GET /`, `GET /api/health`, `GET /api/ready` (live MongoDB readiness probe)
+  - Exact-origin credentialed CORS allowlist, CSRF origin + `X-CSRF-Protection: 1` enforcement, `Cache-Control: no-store`, rate limiting, NoSQL injection protection, and centralized JSON error handling
+- **Database Layer & Models (`server/config/db.js`, `server/models/`):**
+  - 9 Mongoose models: `User`, `AuthToken`, `AuthSession`, `Ingredient`, `Pizza`, `Order`, `Payment`, `StockMovement`, `Reservation`
+  - Safe additive Atlas schema provisioning (`server/scripts/provisionAuthSchema.js`) verified with 3 authentication collections and 14 indexes on `pizza_rush`
+- **Backend Authentication, Email & Session Suite (`server/`):**
+  - OWASP hardened `scrypt` password hashing (`N=32768, r=8, p=3`), password-bound email verification, resend cooldown, forgot/reset password with `credentialVersion` JWT invalidation, Nodemailer Gmail SMTP integration, rotating `HttpOnly` refresh cookies with reuse-triggered family revocation, single-session logout, and logout-all devices
+  - Live Atlas + Gmail controlled E2E verified (`25 / 25` scenarios) and backend automated suite (`47 / 47` across 9 suites); normal backend preserves `AUTH_ENABLED=false` and `EMAIL_ENABLED=false` by default
+- **Frontend Authentication UI & Secure Session Integration (`client/src/`):**
+  - Memory-only access JWT client (`services/authClient.js`) with zero `localStorage`/`sessionStorage` persistence, `credentials: 'include'`, `X-CSRF-Protection: 1`, and single-flight in-tab + cross-tab (`navigator.locks` + `BroadcastChannel`) refresh coordination
+  - Responsive PIZZA RUSH routes: `/`, `/register`, `/login`, `/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password`, `/account` (`ProtectedRoute`), and `/admin` (`AdminRoute`)
+  - Immediate URL fragment stripping (`#token=...` cleared via `history.replaceState`) on `/verify-email` and `/reset-password`
+  - Automated Vitest + Testing Library suite (`14 / 14`), `oxlint` (`0` warnings/errors), and Vite production build verified
 
 ### Planned for Upcoming Phases (Not Yet Implemented)
-- User authentication routes, email verification, and password reset flows
-- Pizza catalog, custom pizza builder, cart, order placement, and admin inventory APIs
+- Pizza catalog, custom pizza builder, cart, order placement, and admin inventory APIs & UI
 - Payment gateway integration (Razorpay / Stripe webhook & signature verification)
-- Automated reservation-expiration sweeper job and low-stock email notifications
-- Database seeding scripts and full frontend UI integration
+- Automated reservation-expiration sweeper job and low-stock admin email alerts
+- Database seeding scripts and live browser E2E verification with explicitly enabled auth
 
 ---
 
@@ -45,15 +45,31 @@ PIZZA RUSH is a full-stack MERN pizza delivery web application being built in st
 
 ```text
 WebDev-L3-PizzaDelivery/
-├── client/          # React + Vite frontend
-├── server/          # Express + Mongoose backend
-│   ├── config/      # Database connection module (db.js)
-│   ├── models/      # 8 Mongoose schemas & models
-│   ├── tests/       # Offline and isolated replica-set integration tests
-│   ├── .env.example # Environment variable template (placeholders only)
-│   └── server.js    # Express server entry point
-├── docs/            # Architecture and Phase 02 QA verification reports
-└── screenshots/     # Project screenshots (reserved for UI phases)
+├── client/                  # React + Vite frontend
+│   ├── src/
+│   │   ├── components/      # Layout, PasswordInput, AlertBanner, ProtectedRoute, AdminRoute
+│   │   ├── context/         # AuthContext, useAuth
+│   │   ├── pages/           # Home, Register, Login, VerifyEmail, Resend, Forgot/Reset, Account, Admin
+│   │   ├── services/        # Memory-only authClient with single-flight cross-tab refresh
+│   │   ├── utils/           # Fragment extraction, open-redirect sanitizer, password policy
+│   │   └── tests/           # Isolated Vitest + React Testing Library suites
+│   ├── .env.example         # Frontend API base URL placeholder
+│   └── vite.config.js
+├── server/                  # Express + Mongoose backend
+│   ├── config/              # db.js, auth.js, email.js
+│   ├── controllers/         # authController.js
+│   ├── middleware/          # authMiddleware.js, csrfProtection.js, rateLimiter.js, validateRequest.js, errorHandler.js
+│   ├── models/              # 9 Mongoose schemas & models
+│   ├── routes/              # authRoutes.js
+│   ├── scripts/             # provisionAuthSchema.js, smtpSmokeTest.js, liveAuthEmailQa.js
+│   ├── services/            # authService.js, emailService.js
+│   ├── templates/           # Branded HTML/text verification, reset, notification & SMTP test emails
+│   ├── utils/               # password.js, jwt.js, token.js, cookies.js, emailDispatcher.js, sanitize.js
+│   ├── validators/          # Zod schemas (authValidators.js)
+│   ├── tests/               # 9 offline & isolated replica-set test suites
+│   └── .env.example         # Backend environment placeholders only
+├── docs/                    # Architecture & Phase 02–03 QA reports
+└── screenshots/             # Reserved for UI screenshots
 ```
 
 ---
@@ -63,17 +79,15 @@ WebDev-L3-PizzaDelivery/
 ### Prerequisites
 - Node.js (v20+ recommended; verified on `v25.8.2`)
 - npm
-- A MongoDB Atlas cluster (free M0 replica set recommended) for live backend connectivity
-- Local `mongod` executable installed for running isolated replica-set integration tests
+- MongoDB Atlas cluster (M0 replica set) for live backend connectivity
+- Local `mongod` executable installed for isolated backend replica-set tests
 
-### 1. Install Backend Dependencies
 ```powershell
+# Backend dependencies
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
 npm install
-```
 
-### 2. Install Frontend Dependencies
-```powershell
+# Frontend dependencies
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\client
 npm install
 ```
@@ -82,62 +96,62 @@ npm install
 
 ## Environment Variable Setup
 
-Copy `server/.env.example` to `server/.env` and replace the placeholders with your own values. **Never commit `server/.env` or real credentials to Git.**
+Copy `server/.env.example` to `server/.env` (and optionally `client/.env.example` to `client/.env`) using your own local values. **Never commit `.env` files or real credentials to Git.**
 
-```env
-PORT=5000
-MONGODB_URI=<your-mongodb-connection-string>
-```
-
-Example placeholder format for MongoDB Atlas targeting the `pizza_rush` database:
-
-```env
-PORT=5000
-MONGODB_URI=mongodb+srv://<username>:<password>@<cluster-host>/pizza_rush?retryWrites=true&w=majority
-```
+- Normal backend defaults keep `AUTH_ENABLED=false`, `EMAIL_ENABLED=false`, and `COOKIE_ALLOW_INSECURE_HTTP=false`.
+- Frontend defaults to `VITE_API_BASE_URL=http://localhost:5000`.
 
 ---
 
-## Running the Application
+## Running & Testing the Application
 
-### Start Backend Server (`http://localhost:5000`)
+### Start Development Servers
 ```powershell
+# Backend (http://localhost:5000)
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
-npm run dev      # Development mode (node --watch server.js)
-# or
-npm start        # Standard mode (node server.js)
-```
+npm run dev
 
-### Start Frontend Dev Server (`http://localhost:5173`)
-```powershell
+# Frontend (http://localhost:5173)
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\client
 npm run dev
 ```
 
----
-
-## Database Test Commands
-
-Run from `WebDev-L3-PizzaDelivery/server`:
-
+### Automated Test Commands
 ```powershell
-# 1. Offline schema, validation, security & index definition tests (no DB required)
-npm run test:offline
-
-# 2. Isolated local MongoDB replica-set CRUD, index, TTL, transaction & concurrency tests
-#    (Spins up a temporary local mongod on a dynamic port; never connects to Atlas)
-npm run test:integration
-
-# 3. Run both test suites
+# Backend: all 9 offline & isolated local replica-set suites (47 test blocks)
+Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
 npm test
+
+# Frontend: lint, isolated Vitest + Testing Library suite (14 tests), production build
+Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\client
+npm run lint
+npm test
+npm run build
 ```
 
 ---
 
-## Phase 02 Documentation & QA Reports
+## Documentation & QA Reports
 
+### Phase 02 — Backend & Database Foundation
 - [Backend QA Report](docs/PHASE_02_Backend_QA_Report.md)
 - [MongoDB Integration Report](docs/PHASE_02_MongoDB_Integration_Report.md)
 - [Database Schema Design](docs/PHASE_02_Database_Schema_Design.md)
 - [Database Models QA Report](docs/PHASE_02_Database_Models_QA_Report.md)
 - [Database Integration QA Report](docs/PHASE_02_Database_Integration_QA_Report.md)
+
+### Phase 03 — Authentication, Email, Sessions & Frontend Integration
+- [Authentication Architecture](docs/PHASE_03_Authentication_Architecture.md)
+- [Email Verification Architecture](docs/PHASE_03_Email_Verification_Architecture.md)
+- [Password Reset Architecture](docs/PHASE_03_Password_Reset_Architecture.md)
+- [Session Management Architecture](docs/PHASE_03_Session_Management_Architecture.md)
+- [Atlas Migration & Activation Plan](docs/PHASE_03_Atlas_Migration_and_Activation_Plan.md)
+- [Step 10 Authentication QA Report](docs/PHASE_03_Step_10_Authentication_QA_Report.md)
+- [Step 11 Email Verification QA Report](docs/PHASE_03_Step_11_Email_Verification_QA_Report.md)
+- [Step 11B SMTP Integration QA Report](docs/PHASE_03_Step_11B_SMTP_Integration_QA_Report.md)
+- [Step 12 Password Reset QA Report](docs/PHASE_03_Step_12_Password_Reset_QA_Report.md)
+- [Step 13 Session Management QA Report](docs/PHASE_03_Step_13_Session_Management_QA_Report.md)
+- [Step 14A Atlas Readiness Audit](docs/PHASE_03_Step_14A_Atlas_Readiness_Audit.md)
+- [Step 14B Atlas Provisioning QA Report](docs/PHASE_03_Step_14B_Atlas_Provisioning_QA_Report.md)
+- [Step 14C Live Auth & Email QA Report](docs/PHASE_03_Step_14C_Live_Auth_Email_QA_Report.md)
+- [Step 15 Frontend Authentication Report](docs/PHASE_03_Step_15_Frontend_Authentication_Report.md)

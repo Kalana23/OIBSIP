@@ -3,24 +3,25 @@
 - **Project:** PIZZA RUSH (*Hot. Fast. Delivered.*)
 - **Internship:** Oasis Infobyte OIBSIP — Level 03 (Advanced Full-Stack Development)
 - **Target Database:** MongoDB Atlas `pizza_rush` (Replica Set, `TLSv1.3`, `3` auth collections, `14` indexes)
-- **Approved Controlled Test Mailbox:** `pizzarush.notifications+qa14c@gmail.com` *(requires explicit developer ownership confirmation before live execution)*
-- **Current Execution Stage:** **POST-EXECUTION READ-ONLY VERIFICATION PASSED — AWAITING SANITIZED LIVE JSON FOR FINAL SIGN-OFF** (`47 / 47` isolated tests pass, Atlas `3` collections / `14` indexes / `0` docs verified, restored dev servers `HTTP 200`, live `A-01`–`E-07` JSON summary requested from developer; zero fabricated results)
+- **Approved Controlled Test Mailbox:** `pizzarush.notifications+qa14c@gmail.com` *(developer ownership confirmed)*
+- **Current Execution Stage:** **COMPLETE & SIGNED OFF (GO)** — All **25 / 25** live Atlas & Gmail E2E scenarios (`A-01`–`E-07`) passed, **3 / 3** real emails delivered & verified, scoped cleanup verified (`0` remaining docs, `3` collections, `14` indexes), **47 / 47** isolated test blocks passed, and restored local dev servers verified (`AUTH_ENABLED=false`, `EMAIL_ENABLED=false`)
 - **Companion Docs:**
   - [PHASE_03_Atlas_Migration_and_Activation_Plan.md](./PHASE_03_Atlas_Migration_and_Activation_Plan.md)
   - [PHASE_03_Step_14B_Atlas_Provisioning_QA_Report.md](./PHASE_03_Step_14B_Atlas_Provisioning_QA_Report.md)
-- **Date:** 2026-12-24 *(Updated 2026-12-25 with Post-Execution Read-Only Verification & Pending Sign-Off Gate)*
+- **Date:** 2026-12-24 *(Final Sign-Off Completed 2026-12-25)*
 
 ---
 
 ## 1. Executive Summary
 
-Built and validated a guarded, developer-controlled live authentication and email end-to-end verification harness (`server/scripts/liveAuthEmailQa.js`) that runs in a **separate loopback-only ephemeral test backend process (`127.0.0.1`, OS-assigned port)** with **process-local overrides only**—leaving `server/.env`, the normal backend (`AUTH_ENABLED=false`, `EMAIL_ENABLED=false`), and the React frontend completely untouched.
+Built, validated in isolation, and executed a guarded, developer-controlled live authentication and email end-to-end verification workflow (`server/scripts/liveAuthEmailQa.js`) running in a **separate loopback-only ephemeral test backend process (`127.0.0.1`, OS-assigned port)** with **process-local overrides only**—leaving `server/.env`, the normal backend (`AUTH_ENABLED=false`, `EMAIL_ENABLED=false`), and the React frontend completely untouched.
 
-- **Default Mode (`--preflight`):** Strictly read-only (`appliedWrites: false`, `emailsSent: 0`). Verified against live MongoDB Atlas `pizza_rush` and live Gmail SMTP (`smtp.gmail.com:465`, `verifyOk: true`) with exit code `0`.
-- **Isolated Automated Verification (`npm test`):** All **9** automated test suites passed (**46 / 46** test blocks, `0` failures, `47.10 s`, `LEFTOVER_TEMP_DIRS=0`), including **3 / 3** dedicated Step 14C harness test blocks that exercise all **25** E2E scenarios (`A-01`–`E-07`) in isolation, verify secret redaction, enforce the 3-email budget and recipient lock, verify automatic failure-recovery cleanup, and verify strict ownership-checked deletion.
-- **Live Atlas Writes & Real Email Delivery Status:** **NOT TESTED** (intentionally held pending explicit developer mailbox confirmation and manual CLI execution).
-- **Step 14C Preparation QA Totals:** **23 PASS / 0 FAIL / 25 NOT TESTED** (all 23 preparation, preflight, security, and isolated harness/regression checks passed; all 25 live Atlas/Gmail E2E checks remain `NOT TESTED` until developer execution).
-- **Final Recommendation:** **GO for Developer-Controlled Manual Live Execution** via Windows CMD after confirming ownership of `pizzarush.notifications+qa14c@gmail.com`; **HOLD STEP 15** until live Step 14C results are verified.
+- **Controlled Live Execution (`--execute-live --confirm-mailbox=pizzarush.notifications+qa14c@gmail.com`):** **`PASS`** (`appliedWrites: true`, `emailsSent: 3` -> `verification: 1`, `passwordReset: 1`, `passwordChanged: 1`). All **25 / 25** live scenarios (`A-01`–`E-07`) passed against live MongoDB Atlas `pizza_rush` (`TLSv1.3`) and real Gmail SMTP (`smtp.gmail.com:465`).
+- **Scoped Cleanup & Post-Run Live Atlas Verification:** Ownership-verified cleanup deleted exactly `1` user, `2` auth tokens, and `4` auth sessions (`0` remaining records). Both the harness `postCleanupSchema` check and independent read-only post-run verification (`npm run qa:live-auth:preflight` + `db.stats()`) confirmed **3** collections (`users`, `authtokens`, `authsessions`), **14** total indexes, **0** documents, and **0** conflicts.
+- **Isolated Automated Verification (`npm test`):** All **9** automated test suites passed (**47 / 47** test blocks, `0` failures, `42.37 s`, `LEFTOVER_TEMP_DIRS=0`), including **4 / 4** dedicated Step 14C harness and regression test blocks.
+- **Normal Runtime & Safeguards Restored:** Local backend (`GET /`, `/api/health`, `/api/ready` -> `HTTP 200 READY`, `POST /api/auth/login` -> `HTTP 503 AUTH_DISABLED`) and React frontend (`http://localhost:5173/` -> `HTTP 200`) verified; all 5 safety flags remain `false` and `server/.env` remains untouched and Git-ignored.
+- **Final Step 14C QA Totals:** **49 PASS / 0 FAIL / 0 NOT TESTED**.
+- **Final Recommendation:** **GO — PHASE 03 STEP 14C COMPLETE & SIGNED OFF**; ready for explicit developer approval to proceed to **STEP 15**.
 
 ---
 
@@ -56,35 +57,35 @@ Built and validated a guarded, developer-controlled live authentication and emai
 
 ## 4. Controlled E2E Test Matrix (`A-01`–`E-07`)
 
-> **Important Distinction:** Every scenario below has been verified end-to-end against an **isolated local MongoDB replica set with an in-memory mail transport** (`Isolated Harness Result: PASS`). Live execution against **MongoDB Atlas `pizza_rush` and real Gmail SMTP** is strictly marked **`NOT TESTED`** until the developer runs the manual command.
+> **Verified Live & Isolated Coverage:** Every scenario below passed both in the **isolated local MongoDB replica-set suite** AND during the developer-executed **controlled live MongoDB Atlas (`pizza_rush`) + real Gmail SMTP (`smtp.gmail.com:465`)** run on `2026-12-25` (verified from the sanitized `--execute-live` JSON output).
 
 | Case ID | Stage | Test Scenario | Expected Result | Isolated Harness Result | Live Atlas / Gmail Result |
 | :--- | :---: | :--- | :--- | :---: | :---: |
-| `A-01` | A | Customer registration (`POST /api/auth/register`) | HTTP `202` generic message, no JWT or raw token in response | **PASS** | **NOT TESTED** |
-| `A-02` | A | Registered DB user record & password hash | `role: "customer"`, `isEmailVerified: false`, `accountStatus: "active"`, `$scrypt$` hash (no plaintext) | **PASS** | **NOT TESTED** |
-| `A-03` | A | Verification `AuthToken` persistence | Exactly 1 unused `email_verification` hashed token linked to tracked user ID | **PASS** | **NOT TESTED** |
-| `B-01` | B | Real verification email dispatch | Exactly 1 verification email accepted by SMTP to `pizzarush.notifications+qa14c@gmail.com` only | **PASS** *(in-memory)* | **NOT TESTED** |
-| `B-02` | B | Login rejected before email verification | HTTP `403 EMAIL_NOT_VERIFIED` | **PASS** | **NOT TESTED** |
-| `B-03` | B | Manual Gmail inbox receipt & private token entry | Developer confirms email in Gmail and pastes token/link privately (no echo/log) | **PASS** *(simulated)* | **NOT TESTED** |
-| `B-04` | B | Password-bound verification rejects wrong password | HTTP `401`, account remains unverified | **PASS** | **NOT TESTED** |
-| `B-05` | B | Password-bound verification succeeds (`POST /api/auth/verify-email`) | HTTP `200`, no JWT issued, `isEmailVerified: true` & `emailVerifiedAt` set in DB | **PASS** | **NOT TESTED** |
-| `B-06` | B | Verification token replay rejected | HTTP `400` on second submission of consumed token | **PASS** | **NOT TESTED** |
-| `C-01` | C | Invalid credentials login rejected | HTTP `401` generic invalid-credentials response | **PASS** | **NOT TESTED** |
-| `C-02` | C | Verified customer login (`POST /api/auth/login`) | HTTP `200`, `accessToken` in JSON, `refreshToken` absent from JSON, `Cache-Control: no-store` | **PASS** | **NOT TESTED** |
-| `C-03` | C | Protected profile (`GET /api/auth/me`) | HTTP `200`, sanitized customer profile (`passwordHash` excluded) | **PASS** | **NOT TESTED** |
-| `C-04` | C | Customer denied admin-only resource (`GET /api/qa/admin-only`) | HTTP `403 FORBIDDEN` | **PASS** | **NOT TESTED** |
-| `D-01` | D | Refresh cookie security attributes | `pizza_rush_rt` with `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`, host-only (no `Domain=`) | **PASS** | **NOT TESTED** |
-| `D-02` | D | Refresh token rotation (`POST /api/auth/refresh`) | HTTP `200`, new `accessToken`, rotated `pizza_rush_rt` distinct from prior cookie | **PASS** | **NOT TESTED** |
-| `D-03` | D | Multiple independent sessions | Second login creates 2nd active `AuthSession` (`activeCount === 2`) | **PASS** | **NOT TESTED** |
-| `D-04` | D | Single-session logout isolation (`POST /api/auth/logout`) | HTTP `200`, Session 1 `/me` & `/refresh` rejected (`401`), Session 2 `/me` remains `200` | **PASS** | **NOT TESTED** |
-| `D-05` | D | Logout-all devices (`POST /api/auth/logout-all`) | HTTP `200`, Session 2 `/me` & `/refresh` rejected (`401`) | **PASS** | **NOT TESTED** |
-| `E-01` | E | Forgot-password (`POST /api/auth/forgot-password`) & real reset email | HTTP `202` generic response; 1 password reset email accepted by SMTP | **PASS** *(in-memory)* | **NOT TESTED** |
-| `E-02` | E | Manual Gmail reset email receipt & private token entry | Developer confirms email in Gmail and pastes reset token/link privately (no echo/log) | **PASS** *(simulated)* | **NOT TESTED** |
-| `E-03` | E | Password reset (`POST /api/auth/reset-password`) | HTTP `200`, no JWT issued, password updated & credential version incremented atomically | **PASS** | **NOT TESTED** |
-| `E-04` | E | Real password-changed security notification | 1 notification email sent and confirmed by developer in Gmail (`yes`) | **PASS** *(in-memory)* | **NOT TESTED** |
-| `E-05` | E | Reset token replay rejected | HTTP `400` on second use of consumed reset token | **PASS** | **NOT TESTED** |
-| `E-06` | E | Pre-reset sessions revoked after password reset | Prior active access JWT and refresh cookie both rejected (`401`) | **PASS** | **NOT TESTED** |
-| `E-07` | E | Old password rejected & new password accepted | Old password login `401`; new password login & `/me` `200` | **PASS** | **NOT TESTED** |
+| `A-01` | A | Customer registration (`POST /api/auth/register`) | HTTP `202` generic message, no JWT or raw token in response | **PASS** | **PASS** *(HTTP 202 generic)* |
+| `A-02` | A | Registered DB user record & password hash | `role: "customer"`, `isEmailVerified: false`, `accountStatus: "active"`, `$scrypt$` hash (no plaintext) | **PASS** | **PASS** *(defaults + scrypt hash)* |
+| `A-03` | A | Verification `AuthToken` persistence | Exactly 1 unused `email_verification` hashed token linked to tracked user ID | **PASS** | **PASS** *(1 unused hashed token)* |
+| `B-01` | B | Real verification email dispatch | Exactly 1 verification email accepted by SMTP to `pizzarush.notifications+qa14c@gmail.com` only | **PASS** *(in-memory)* | **PASS** *(1 real SMTP email)* |
+| `B-02` | B | Login rejected before email verification | HTTP `403 EMAIL_NOT_VERIFIED` | **PASS** | **PASS** *(HTTP 403)* |
+| `B-03` | B | Manual Gmail inbox receipt & private token entry | Developer confirms email in Gmail and pastes token/link privately (no echo/log) | **PASS** *(simulated)* | **PASS** *(64-char hash matched)* |
+| `B-04` | B | Password-bound verification rejects wrong password | HTTP `401`, account remains unverified | **PASS** | **PASS** *(HTTP 401)* |
+| `B-05` | B | Password-bound verification succeeds (`POST /api/auth/verify-email`) | HTTP `200`, no JWT issued, `isEmailVerified: true` & `emailVerifiedAt` set in DB | **PASS** | **PASS** *(HTTP 200, no JWT)* |
+| `B-06` | B | Verification token replay rejected | HTTP `400` on second submission of consumed token | **PASS** | **PASS** *(HTTP 400)* |
+| `C-01` | C | Invalid credentials login rejected | HTTP `401` generic invalid-credentials response | **PASS** | **PASS** *(HTTP 401)* |
+| `C-02` | C | Verified customer login (`POST /api/auth/login`) | HTTP `200`, `accessToken` in JSON, `refreshToken` absent from JSON, `Cache-Control: no-store` | **PASS** | **PASS** *(HTTP 200, `no-store`)* |
+| `C-03` | C | Protected profile (`GET /api/auth/me`) | HTTP `200`, sanitized customer profile (`passwordHash` excluded) | **PASS** | **PASS** *(HTTP 200 sanitized)* |
+| `C-04` | C | Customer denied admin-only resource (`GET /api/qa/admin-only`) | HTTP `403 FORBIDDEN` | **PASS** | **PASS** *(HTTP 403)* |
+| `D-01` | D | Refresh cookie security attributes | `pizza_rush_rt` with `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`, host-only (no `Domain=`) | **PASS** | **PASS** *(all attributes verified)* |
+| `D-02` | D | Refresh token rotation (`POST /api/auth/refresh`) | HTTP `200`, new `accessToken`, rotated `pizza_rush_rt` distinct from prior cookie | **PASS** | **PASS** *(HTTP 200, rotated)* |
+| `D-03` | D | Multiple independent sessions | Second login creates 2nd active `AuthSession` (`activeCount === 2`) | **PASS** | **PASS** *(2 active sessions)* |
+| `D-04` | D | Single-session logout isolation (`POST /api/auth/logout`) | HTTP `200`, Session 1 `/me` & `/refresh` rejected (`401`), Session 2 `/me` remains `200` | **PASS** | **PASS** *(S1 401, S2 200)* |
+| `D-05` | D | Logout-all devices (`POST /api/auth/logout-all`) | HTTP `200`, Session 2 `/me` & `/refresh` rejected (`401`) | **PASS** | **PASS** *(HTTP 200, S2 401)* |
+| `E-01` | E | Forgot-password (`POST /api/auth/forgot-password`) & real reset email | HTTP `202` generic response; 1 password reset email accepted by SMTP | **PASS** *(in-memory)* | **PASS** *(HTTP 202, 1 real SMTP email)* |
+| `E-02` | E | Manual Gmail reset email receipt & private token entry | Developer confirms email in Gmail and pastes reset token/link privately (no echo/log) | **PASS** *(simulated)* | **PASS** *(64-char hash matched)* |
+| `E-03` | E | Password reset (`POST /api/auth/reset-password`) | HTTP `200`, no JWT issued, password updated & credential version incremented atomically | **PASS** | **PASS** *(HTTP 200, no JWT)* |
+| `E-04` | E | Real password-changed security notification | 1 notification email sent and confirmed by developer in Gmail (`yes`) | **PASS** *(in-memory)* | **PASS** *(1 real SMTP email confirmed)* |
+| `E-05` | E | Reset token replay rejected | HTTP `400` on second use of consumed reset token | **PASS** | **PASS** *(HTTP 400)* |
+| `E-06` | E | Pre-reset sessions revoked after password reset | Prior active access JWT and refresh cookie both rejected (`401`) | **PASS** | **PASS** *(old JWT & cookie 401)* |
+| `E-07` | E | Old password rejected & new password accepted | Old password login `401`; new password login & `/me` `200` | **PASS** | **PASS** *(old 401, new 200)* |
 
 ---
 
@@ -99,6 +100,7 @@ Executed `npm test` in the sandboxed environment (zero outbound network access, 
 | `HARN-01` | Write approval guard, CLI restrictions, recipient lock & 3-email budget | Default `--preflight` read-only; rejects `--execute-live` without `--confirm-mailbox`; blocks `--token`/`--password`/`--secret` CLI args; rejects unapproved recipients & unowned `SMTP_USER`; enforces hard 1+1+1=3 email budget; non-zero CLI exit code | **PASS** |
 | `HARN-02` | Isolated E2E Stages A–E, secret redaction, scoped cleanup & schema preservation | Runs all 25 E2E checks (`A-01`–`E-07`) with `emailsSent: 3`; verifies zero raw tokens/JWTs/`$scrypt$` hashes/SMTP pass in output; deletes exact test user + linked tokens/sessions; confirms 3 collections & 14 indexes preserved with `0` docs | **PASS** |
 | `HARN-03` | Guardrails, failure-recovery cleanup & strict ownership-checked deletion | Rejects unprovisioned DB, wrong target DB, and unexpected pre-existing documents (`appliedWrites: false`, `emailsSent: 0`); simulated crash after Stage A still cleans up tracked user & token cleanly; ownership mismatch refuses deletion and leaves unrelated user untouched | **PASS** |
+| `HARN-04` | Stage B-04 Regression — Gmail redirect links, wrapped URLs, Windows CMD hidden paste & stale token detection | Unwraps single/double-encoded Gmail redirect URLs (`?q=`), CRLF-wrapped URLs/tokens, angle-bracketed links, and Windows TTY bracketed-paste sequences; detects stale/malformed tokens at Stage B-03; full isolated E2E passes `B-04` (`HTTP 401`) through `E-07` | **PASS** |
 
 ### 5.2 Full 9-Suite Regression Verification (`npm test`)
 
@@ -113,7 +115,7 @@ Executed `npm test` in the sandboxed environment (zero outbound network access, 
 | Session Management | `session.integration.test.js` | 5 | 5 | 0 | **PASS** |
 | Auth Schema Provisioning | `provisionAuthSchema.integration.test.js` | 4 | 4 | 0 | **PASS** |
 | Live Auth/Email QA Harness | `liveAuthEmailQa.integration.test.js` | 4 | 4 | 0 | **PASS** |
-| **TOTAL** | **All 9 Automated Suites** | **47** | **47** | **0** | **PASS (`41.29 s`, `LEFTOVER_TEMP_DIRS=0`)** |
+| **TOTAL** | **All 9 Automated Suites** | **47** | **47** | **0** | **PASS (`42.37 s`, `LEFTOVER_TEMP_DIRS=0`)** |
 
 ---
 
@@ -167,16 +169,16 @@ npm run qa:live-auth:preflight
 
 ---
 
-## 8. Step 14C Preparation QA Summary (`PASS / FAIL / NOT TESTED`)
+## 8. Final Step 14C QA Summary (`PASS / FAIL / NOT TESTED`)
 
 | Category | PASS | FAIL | NOT TESTED | Notes |
 | :--- | :---: | :---: | :---: | :--- |
 | Read-Only Preflight & Security (`PRE-01`–`PRE-10`) | 10 | 0 | 0 | Backend, frontend, Atlas `pizza_rush`, 3 collections / 14 indexes, SMTP `verifyOk: true`, `.env` & safety flags |
-| Isolated Step 14C Harness Suite (`HARN-01`–`HARN-03`) | 3 | 0 | 0 | Approval guards, recipient/budget lock, 25 isolated E2E checks, secret redaction, failure recovery, ownership cleanup |
-| Full Regression Suites (`npm test`, 9 suites) | 9 | 0 | 0 | **46 / 46** test blocks passed (`47.10 s`, `LEFTOVER_TEMP_DIRS=0`) |
-| Live Preflight Dry-Run (`qa:live-auth:preflight`) | 1 | 0 | 0 | Exit `0`, `appliedWrites: false`, `emailsSent: 0`, ready for manual execution |
-| Live Atlas & Gmail E2E Scenarios (`A-01`–`E-07`) | 0 | 0 | 25 | Intentionally held until developer confirms mailbox & executes manually |
-| **TOTAL** | **23** | **0** | **25** | **0 failures; all preparation & isolated checks passed** |
+| Isolated Step 14C Harness Suite (`HARN-01`–`HARN-04`) | 4 | 0 | 0 | Approval guards, recipient/budget lock, 25 isolated E2E checks, secret redaction, failure recovery, ownership cleanup, Gmail/CMD paste regression |
+| Full Regression Suites (`npm test`, 9 suites) | 9 | 0 | 0 | **47 / 47** test blocks passed (`42.37 s`, `LEFTOVER_TEMP_DIRS=0`) |
+| Post-Execution Read-Only Atlas & Dev Server Verification | 1 | 0 | 0 | `qa:live-auth:preflight` `PASS`, `db.stats()` `3` collections / `14` indexes / `0` docs, restored dev servers `HTTP 200`, `POST /api/auth/login` `503` |
+| Controlled Live Atlas & Gmail E2E Scenarios (`A-01`–`E-07`) | 25 | 0 | 0 | All 25 scenarios verified `PASS`, `emailsSent: 3` (`1+1+1`), scoped cleanup verified (`1` user, `2` tokens, `4` sessions deleted; `0` remaining) |
+| **TOTAL** | **49** | **0** | **0** | **100% PASS — Zero failures, zero untested scenarios** |
 
 ---
 
@@ -188,8 +190,8 @@ npm run qa:live-auth:preflight
 - **Future Browser Cookie Jar Note:** This API-level harness preserves `Secure=true` cookies (`COOKIE_ALLOW_INSECURE_HTTP=false`) on loopback HTTP because it inspects `Set-Cookie` headers directly; future browser-based local HTTP testing with React on `http://localhost:5173` will still require either local HTTPS or explicitly scoped non-production loopback `COOKIE_ALLOW_INSECURE_HTTP=true`.
 
 ### Final Recommendation
-- **STEP 14C Final Sign-Off Status (as of 2026-12-25):** **HOLD PENDING SANITIZED LIVE JSON SUMMARY** — All independently verifiable post-execution checks passed (**24 PASS / 0 FAIL**; Atlas `3` collections / `14` indexes / `0` docs / `0` conflicts, `47 / 47` isolated test blocks, restored normal backend & frontend `HTTP 200`, `POST /api/auth/login` `503 AUTH_DISABLED`, `.env` & safety flags intact). Individual live scenario sign-off (`A-01`–`E-07`, `emailCounts`, `cleanup.verified`) will be upgraded to **PASS / GO** immediately upon developer pasting the sanitized `--execute-live` JSON output (never fabricated).
-- **STEP 15:** **HOLD** until sanitized live Step 14C JSON evidence is verified and developer gives explicit approval.
+- **PHASE 03 — STEP 14C Final Sign-Off (2026-12-25):** **GO (COMPLETE & SIGNED OFF)** — **49 PASS / 0 FAIL / 0 NOT TESTED**. All 25 live E2E scenarios (`A-01`–`E-07`), all 3 real Gmail email flows (`1` verification, `1` password reset, `1` password-changed notification), ownership-verified scoped cleanup (`0` remaining docs, `3` collections, `14` indexes), all 47 isolated test blocks, and normal dev server safeguards are verified.
+- **PHASE 03 — STEP 15 (Frontend Authentication UI & Secure Session Integration):** **GO — Ready for Explicit Developer Approval** (not yet started).
 
 ---
 
@@ -296,27 +298,36 @@ Reproduced identically against an isolated local MongoDB replica set by feeding 
 
 ---
 
-## 12. Post-Execution Read-Only Verification & Pending Final Sign-Off Addendum (2026-12-25)
+## 12. Final Live Execution Sign-Off & Post-Execution Verification Addendum (2026-12-25)
 
 ### 12.1 Prior Incident Resolution Summary
 - **Incident 1 (Atlas TLS `SSL alert number 80`):** Root cause confirmed as dynamic ISP public IPv4 change (`175.157.103.213`) after restart; resolved by updating MongoDB Atlas Network Access IP Access List (`TLSv1.3`, `authorized: true` restored).
-- **Incident 2 (Stage `B-04` `HTTP 400` vs `401`):** Root cause confirmed strictly inside `liveAuthEmailQa.js` (`extractTokenInput` failing on Gmail redirect / wrapped links, raw TTY paste handling, weak B-03 check); fixed in `liveAuthEmailQa.js` and covered by targeted regression tests without altering `/api/auth/verify-email` or weakening expected `HTTP 401`.
+- **Incident 2 (Stage `B-04` `HTTP 400` vs `401`):** Root cause confirmed strictly inside `liveAuthEmailQa.js` (`extractTokenInput` failing on Gmail redirect / wrapped links, raw TTY paste handling, weak B-03 check); fixed in `liveAuthEmailQa.js` and covered by targeted regression tests (`HARN-04`) without altering `/api/auth/verify-email` or weakening expected `HTTP 401`.
 
-### 12.2 Independently Verified Post-Execution Checks (2026-12-25 — Strictly Read-Only)
+### 12.2 Verified Controlled Live Execution Summary (`--execute-live`)
+Reviewed developer-provided sanitized JSON output (`status: "PASS"`, `mode: "execute-live"`, zero secrets/tokens exposed):
+- **Live Preflight Inside Run:** `pizza_rush` (`pingOk: true` `144 ms`, `replicaSet`, `TLSv1.3` `authorized: true` `271 ms`, `3` collections, `14` indexes, `0` unexpected docs, `0` conflicts), Gmail SMTP (`smtp.gmail.com:465`, `tlsRejectUnauthorized: true`, `verifyOk: true` `2905 ms`).
+- **Real Email Delivery Verified (`emailsSent: 3` to `pizzarush.notifications+qa14c@gmail.com` ONLY):**
+  - Verification email: `1` (token received & verified privately in `B-03`–`B-05`)
+  - Password reset email: `1` (token received & verified privately in `E-02`–`E-03`)
+  - Password-changed security notification: `1` (receipt confirmed by developer in `E-04`)
+- **All 25 Live E2E Scenarios Verified `PASS`:** `A-01`, `A-02`, `A-03`, `B-01`, `B-02`, `B-03`, `B-04`, `B-05`, `B-06`, `C-01`, `C-02`, `C-03`, `C-04`, `D-01`, `D-02`, `D-03`, `D-04`, `D-05`, `E-01`, `E-02`, `E-03`, `E-04`, `E-05`, `E-06`, `E-07`.
+- **Scoped Cleanup Verified:** `attempted: true`, `verified: true`, `aborted: false`, `deleted: { users: 1, authtokens: 2, authsessions: 4 }`, `remainingForTestUser: { users: 0, authtokens: 0, authsessions: 0 }`, `postCleanupSchema: { verifiedCollections: 3, totalVerifiedIndexes: 14, totalDocuments: 0 }`.
+
+### 12.3 Independently Verified Post-Execution Checks (2026-12-25 — Strictly Read-Only)
 
 | Check ID | Verification Check | Actual Verified Result | Status |
 | :--- | :--- | :--- | :---: |
-| `POST-14C-01` | Read-only live preflight (`npm run qa:live-auth:preflight`) | Exit `0`, `status: "PASS"`, `TLSv1.3` (`authorized: true`), `pingOk: true` (`103 ms`), `verifiedCollections: 3`, `totalVerifiedIndexes: 14`, `unexpectedDocuments: 0`, `nonAuthCollections: []`, `conflicts: 0`, `smtp.gmail.com:465` `verifyOk: true` (`2406 ms`), `appliedWrites: false`, `emailsSent: 0` | **PASS** |
+| `POST-14C-01` | Read-only live preflight (`npm run qa:live-auth:preflight`) | Exit `0`, `status: "PASS"`, `TLSv1.3` (`authorized: true`), `pingOk: true` (`103 ms` / `206 ms`), `verifiedCollections: 3`, `totalVerifiedIndexes: 14`, `unexpectedDocuments: 0`, `nonAuthCollections: []`, `conflicts: 0`, `smtp.gmail.com:465` `verifyOk: true` (`2406 ms` / `1791 ms`), `appliedWrites: false`, `emailsSent: 0` | **PASS** |
 | `POST-14C-02` | Direct read-only Atlas `db.stats()` & index audit | `pizza_rush` (`MongoDB 8.0.40-patch-1d3ae863dea`, `replicaSet`, `readWrite@pizza_rush`): `collections: 3` (`users`, `authtokens`, `authsessions`), `objects: 0`, `dataSizeBytes: 0`, `indexes: 14` | **PASS** |
 | `POST-14C-03` | Full 9-suite isolated regression (`npm test`) | **47 / 47** test blocks passed (`0` failures, `42.37 s`, `LEFTOVER_TEMP_DIRS=0`) | **PASS** |
 | `POST-14C-04` | Normal backend & frontend dev servers restored | Backend: `GET /` `200`, `GET /api/health` `200`, `GET /api/ready` `200 READY` (`1452 ms`), `POST /api/auth/login` `503 AUTH_DISABLED`; Frontend: `GET http://localhost:5173/` `200` | **PASS** |
 | `POST-14C-05` | Environment & Git security | `.gitignore:69:.env` ignores `WebDev-L3-PizzaDelivery/server/.env`; all 5 safety flags confirmed `false`; zero commits or pushes | **PASS** |
-| `POST-14C-06` | Individual live E2E JSON summary (`A-01`–`E-07`, `emailCounts`, `cleanup`) | **Pending developer submission** — sanitized JSON output from `--execute-live` was not included in the request; per QA policy, live results are **never fabricated** and the live test was **not re-run** | **NOT TESTED / PENDING EVIDENCE** |
+| `POST-14C-06` | Individual live E2E JSON summary (`A-01`–`E-07`, `emailCounts`, `cleanup`) | Reviewed sanitized `--execute-live` JSON output: **25 / 25** scenarios `PASS`, `emailCounts: 1+1+1=3`, `cleanup.verified: true`, zero secrets exposed | **PASS** |
 
-### 12.3 Current Verified QA Totals
-- **Independently Verified Checks:** **24 PASS / 0 FAIL** (10 preflight/security + 4 isolated Step 14C harness blocks + 9 regression suites + 1 post-execution read-only verification gate).
-- **Live E2E Scenarios (`A-01`–`E-07`):** **25 PENDING SANITIZED LIVE JSON** (awaiting developer paste of the sanitized `--execute-live` JSON summary to finalize **49 PASS / 0 FAIL / 0 NOT TESTED**).
-- **Final Gate Decision:** **HOLD STEP 15** until the sanitized `--execute-live` JSON summary is reviewed and explicit developer approval is given.
+### 12.4 Final Signed-Off QA Totals
+- **Final Totals:** **49 PASS / 0 FAIL / 0 NOT TESTED**
+- **Final Gate Decision:** **GO — PHASE 03 STEP 14C COMPLETE & SIGNED OFF.** Ready for explicit developer approval before starting **STEP 15**.
 
 
 
