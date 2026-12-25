@@ -4,11 +4,11 @@
 - **Internship:** Oasis Infobyte OIBSIP — Level 03 (Advanced Full-Stack Development)
 - **Target Database:** MongoDB Atlas `pizza_rush` (Replica Set, `TLSv1.3`, `3` auth collections, `14` indexes)
 - **Approved Controlled Test Mailbox:** `pizzarush.notifications+qa14c@gmail.com` *(requires explicit developer ownership confirmation before live execution)*
-- **Current Execution Stage:** **READY FOR MANUAL LIVE RETEST** — Atlas connectivity restored (`TLSv1.3`), Stage B-04 harness root cause resolved & regression-tested (`47 / 47` isolated test blocks passed), live read-only preflight `PASS` (`appliedWrites: false`, `emailsSent: 0`)
+- **Current Execution Stage:** **POST-EXECUTION READ-ONLY VERIFICATION PASSED — AWAITING SANITIZED LIVE JSON FOR FINAL SIGN-OFF** (`47 / 47` isolated tests pass, Atlas `3` collections / `14` indexes / `0` docs verified, restored dev servers `HTTP 200`, live `A-01`–`E-07` JSON summary requested from developer; zero fabricated results)
 - **Companion Docs:**
   - [PHASE_03_Atlas_Migration_and_Activation_Plan.md](./PHASE_03_Atlas_Migration_and_Activation_Plan.md)
   - [PHASE_03_Step_14B_Atlas_Provisioning_QA_Report.md](./PHASE_03_Step_14B_Atlas_Provisioning_QA_Report.md)
-- **Date:** 2026-12-24 *(Updated 2026-12-25 with TLS Recovery & Stage B-04 Failure Diagnosis)*
+- **Date:** 2026-12-24 *(Updated 2026-12-25 with Post-Execution Read-Only Verification & Pending Sign-Off Gate)*
 
 ---
 
@@ -188,8 +188,8 @@ npm run qa:live-auth:preflight
 - **Future Browser Cookie Jar Note:** This API-level harness preserves `Secure=true` cookies (`COOKIE_ALLOW_INSECURE_HTTP=false`) on loopback HTTP because it inspects `Set-Cookie` headers directly; future browser-based local HTTP testing with React on `http://localhost:5173` will still require either local HTTPS or explicitly scoped non-production loopback `COOKIE_ALLOW_INSECURE_HTTP=true`.
 
 ### Final Recommendation
-- **Live Step 14C Manual Retest Status (as of 2026-12-25):** **GO for Controlled Manual Live Retest** — Atlas TLSv1.3 and Gmail SMTP preflight both pass (`0` docs, `3` collections, `14` indexes), Stage B-04 harness parsing/TTY/validation root cause is fixed and covered by targeted regression tests (`47 / 47` passing).
-- **STEP 15:** **HOLD** until controlled live Step 14C execution completes all 25 scenarios (`A-01`–`E-07`) and final live results are verified.
+- **STEP 14C Final Sign-Off Status (as of 2026-12-25):** **HOLD PENDING SANITIZED LIVE JSON SUMMARY** — All independently verifiable post-execution checks passed (**24 PASS / 0 FAIL**; Atlas `3` collections / `14` indexes / `0` docs / `0` conflicts, `47 / 47` isolated test blocks, restored normal backend & frontend `HTTP 200`, `POST /api/auth/login` `503 AUTH_DISABLED`, `.env` & safety flags intact). Individual live scenario sign-off (`A-01`–`E-07`, `emailCounts`, `cleanup.verified`) will be upgraded to **PASS / GO** immediately upon developer pasting the sanitized `--execute-live` JSON output (never fabricated).
+- **STEP 15:** **HOLD** until sanitized live Step 14C JSON evidence is verified and developer gives explicit approval.
 
 ---
 
@@ -293,5 +293,30 @@ Reproduced identically against an isolated local MongoDB replica set by feeding 
    ```cmd
    npm run qa:live-auth:preflight
    ```
+
+---
+
+## 12. Post-Execution Read-Only Verification & Pending Final Sign-Off Addendum (2026-12-25)
+
+### 12.1 Prior Incident Resolution Summary
+- **Incident 1 (Atlas TLS `SSL alert number 80`):** Root cause confirmed as dynamic ISP public IPv4 change (`175.157.103.213`) after restart; resolved by updating MongoDB Atlas Network Access IP Access List (`TLSv1.3`, `authorized: true` restored).
+- **Incident 2 (Stage `B-04` `HTTP 400` vs `401`):** Root cause confirmed strictly inside `liveAuthEmailQa.js` (`extractTokenInput` failing on Gmail redirect / wrapped links, raw TTY paste handling, weak B-03 check); fixed in `liveAuthEmailQa.js` and covered by targeted regression tests without altering `/api/auth/verify-email` or weakening expected `HTTP 401`.
+
+### 12.2 Independently Verified Post-Execution Checks (2026-12-25 — Strictly Read-Only)
+
+| Check ID | Verification Check | Actual Verified Result | Status |
+| :--- | :--- | :--- | :---: |
+| `POST-14C-01` | Read-only live preflight (`npm run qa:live-auth:preflight`) | Exit `0`, `status: "PASS"`, `TLSv1.3` (`authorized: true`), `pingOk: true` (`103 ms`), `verifiedCollections: 3`, `totalVerifiedIndexes: 14`, `unexpectedDocuments: 0`, `nonAuthCollections: []`, `conflicts: 0`, `smtp.gmail.com:465` `verifyOk: true` (`2406 ms`), `appliedWrites: false`, `emailsSent: 0` | **PASS** |
+| `POST-14C-02` | Direct read-only Atlas `db.stats()` & index audit | `pizza_rush` (`MongoDB 8.0.40-patch-1d3ae863dea`, `replicaSet`, `readWrite@pizza_rush`): `collections: 3` (`users`, `authtokens`, `authsessions`), `objects: 0`, `dataSizeBytes: 0`, `indexes: 14` | **PASS** |
+| `POST-14C-03` | Full 9-suite isolated regression (`npm test`) | **47 / 47** test blocks passed (`0` failures, `42.37 s`, `LEFTOVER_TEMP_DIRS=0`) | **PASS** |
+| `POST-14C-04` | Normal backend & frontend dev servers restored | Backend: `GET /` `200`, `GET /api/health` `200`, `GET /api/ready` `200 READY` (`1452 ms`), `POST /api/auth/login` `503 AUTH_DISABLED`; Frontend: `GET http://localhost:5173/` `200` | **PASS** |
+| `POST-14C-05` | Environment & Git security | `.gitignore:69:.env` ignores `WebDev-L3-PizzaDelivery/server/.env`; all 5 safety flags confirmed `false`; zero commits or pushes | **PASS** |
+| `POST-14C-06` | Individual live E2E JSON summary (`A-01`–`E-07`, `emailCounts`, `cleanup`) | **Pending developer submission** — sanitized JSON output from `--execute-live` was not included in the request; per QA policy, live results are **never fabricated** and the live test was **not re-run** | **NOT TESTED / PENDING EVIDENCE** |
+
+### 12.3 Current Verified QA Totals
+- **Independently Verified Checks:** **24 PASS / 0 FAIL** (10 preflight/security + 4 isolated Step 14C harness blocks + 9 regression suites + 1 post-execution read-only verification gate).
+- **Live E2E Scenarios (`A-01`–`E-07`):** **25 PENDING SANITIZED LIVE JSON** (awaiting developer paste of the sanitized `--execute-live` JSON summary to finalize **49 PASS / 0 FAIL / 0 NOT TESTED**).
+- **Final Gate Decision:** **HOLD STEP 15** until the sanitized `--execute-live` JSON summary is reviewed and explicit developer approval is given.
+
 
 
