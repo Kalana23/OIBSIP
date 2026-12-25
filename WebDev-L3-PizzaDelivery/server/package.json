@@ -4,7 +4,7 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node --test tests/models.offline.test.js tests/models.integration.test.js tests/auth.integration.test.js tests/emailVerification.integration.test.js tests/smtpSafety.test.js tests/passwordReset.integration.test.js tests/session.integration.test.js",
+    "test": "node --test tests/models.offline.test.js tests/models.integration.test.js tests/auth.integration.test.js tests/emailVerification.integration.test.js tests/smtpSafety.test.js tests/passwordReset.integration.test.js tests/session.integration.test.js tests/provisionAuthSchema.integration.test.js tests/liveAuthEmailQa.integration.test.js",
     "test:offline": "node --test tests/models.offline.test.js",
     "test:integration": "node --test tests/models.integration.test.js",
     "test:auth": "node --test tests/auth.integration.test.js",
@@ -12,6 +12,12 @@
     "test:smtp": "node --test tests/smtpSafety.test.js",
     "test:password-reset": "node --test tests/passwordReset.integration.test.js",
     "test:session": "node --test tests/session.integration.test.js",
+    "test:provision": "node --test tests/provisionAuthSchema.integration.test.js",
+    "test:live-qa-harness": "node --test tests/liveAuthEmailQa.integration.test.js",
+    "db:provision:auth": "node scripts/provisionAuthSchema.js",
+    "db:provision:auth:dry-run": "node scripts/provisionAuthSchema.js --dry-run",
+    "qa:live-auth": "node scripts/liveAuthEmailQa.js",
+    "qa:live-auth:preflight": "node scripts/liveAuthEmailQa.js --preflight",
     "smtp:smoke": "node scripts/smtpSmokeTest.js",
     "dev": "node --watch server.js",
     "start": "node server.js"
