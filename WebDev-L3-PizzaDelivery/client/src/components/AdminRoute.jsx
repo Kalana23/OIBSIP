@@ -32,10 +32,14 @@ export function AdminRoute({ children }) {
 
   if (!isAdmin) {
     return (
-      <div className="pr-auth-wrap">
-        <section className="pr-card" aria-labelledby="admin-forbidden-heading">
+      <div className="pr-container pr-section--compact">
+        <section
+          className="pr-glass-card"
+          style={{ maxWidth: '520px', margin: '0 auto' }}
+          aria-labelledby="admin-forbidden-heading"
+        >
           <div className="pr-card-header">
-            <span className="pr-card-kicker">HTTP 403 &bull; Access Restricted</span>
+            <span className="pr-eyebrow">HTTP 403 &bull; Access Restricted</span>
             <h1 id="admin-forbidden-heading" className="pr-card-title">
               Administrator Access Required
             </h1>

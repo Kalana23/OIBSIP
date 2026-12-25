@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
+import { AuthSplitShell } from '../components/AuthSplitShell';
 import { AlertBanner } from '../components/AlertBanner';
 import { PasswordInput } from '../components/PasswordInput';
 import { ApiError } from '../services/authClient';
@@ -9,6 +10,7 @@ import {
   validateEmail,
   validateFullName,
 } from '../utils/authSecurity';
+import { VISUAL_ASSETS } from '../data/previewCatalog';
 
 const GENERIC_SUCCESS_FALLBACK =
   'If your registration details are eligible, a verification email has been sent to your inbox. Please follow the link to verify your account before signing in.';
@@ -87,124 +89,120 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="pr-auth-wrap">
-      <section className="pr-card" aria-labelledby="register-heading">
-        <div className="pr-card-header">
-          <span className="pr-card-kicker">PIZZA RUSH &bull; New Customer</span>
-          <h1 id="register-heading" className="pr-card-title">
-            Create Your Account
-          </h1>
-          <p className="pr-card-subtitle">
-            Register to order custom pizzas and track deliveries from our oven to your door.
-          </p>
+    <AuthSplitShell
+      eyebrow="PIZZA RUSH • New Customer"
+      title="Create Your Account"
+      subtitle="Register to build custom pizzas and track orders with verified email security."
+      headingId="register-heading"
+      visualImage={VISUAL_ASSETS.heroPizza}
+      visualHeading="Crafted For Pizza Lovers."
+      visualCopy="Every new PIZZA RUSH account uses password-bound email verification and strong scrypt protection."
+    >
+      {successMessage && (
+        <AlertBanner variant="success" title="Check Your Email">
+          <p>{successMessage}</p>
+        </AlertBanner>
+      )}
+
+      {formError && (
+        <AlertBanner variant="error" title="Registration Could Not Be Completed">
+          {formError}
+        </AlertBanner>
+      )}
+
+      <form className="pr-form" onSubmit={handleSubmit} noValidate>
+        <div className="pr-field">
+          <label className="pr-label" htmlFor="register-fullName">
+            Full Name
+          </label>
+          <input
+            id="register-fullName"
+            name="fullName"
+            type="text"
+            className="pr-input"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            autoComplete="name"
+            placeholder="Alex Rivera"
+            disabled={submitting}
+            required
+            aria-invalid={Boolean(fieldErrors.fullName)}
+            aria-describedby={fieldErrors.fullName ? 'register-fullName-error' : undefined}
+          />
+          {fieldErrors.fullName && (
+            <p id="register-fullName-error" className="pr-field-error" role="alert">
+              {fieldErrors.fullName}
+            </p>
+          )}
         </div>
 
-        {successMessage && (
-          <AlertBanner variant="success" title="Check Your Email">
-            <p>{successMessage}</p>
-          </AlertBanner>
-        )}
-
-        {formError && (
-          <AlertBanner variant="error" title="Registration Could Not Be Completed">
-            {formError}
-          </AlertBanner>
-        )}
-
-        <form className="pr-form" onSubmit={handleSubmit} noValidate>
-          <div className="pr-field">
-            <label className="pr-label" htmlFor="register-fullName">
-              Full Name
-            </label>
-            <input
-              id="register-fullName"
-              name="fullName"
-              type="text"
-              className="pr-input"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              autoComplete="name"
-              placeholder="Alex Rivera"
-              disabled={submitting}
-              required
-              aria-invalid={Boolean(fieldErrors.fullName)}
-              aria-describedby={fieldErrors.fullName ? 'register-fullName-error' : undefined}
-            />
-            {fieldErrors.fullName && (
-              <p id="register-fullName-error" className="pr-field-error" role="alert">
-                {fieldErrors.fullName}
-              </p>
-            )}
-          </div>
-
-          <div className="pr-field">
-            <label className="pr-label" htmlFor="register-email">
-              Email Address
-            </label>
-            <input
-              id="register-email"
-              name="email"
-              type="email"
-              className="pr-input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              placeholder="you@example.com"
-              disabled={submitting}
-              required
-              aria-invalid={Boolean(fieldErrors.email)}
-              aria-describedby={fieldErrors.email ? 'register-email-error' : undefined}
-            />
-            {fieldErrors.email && (
-              <p id="register-email-error" className="pr-field-error" role="alert">
-                {fieldErrors.email}
-              </p>
-            )}
-          </div>
-
-          <PasswordInput
-            id="register-password"
-            name="password"
-            label="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-            placeholder="Create a strong password"
-            error={fieldErrors.password}
-            showPolicy
+        <div className="pr-field">
+          <label className="pr-label" htmlFor="register-email">
+            Email Address
+          </label>
+          <input
+            id="register-email"
+            name="email"
+            type="email"
+            className="pr-input"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            placeholder="you@example.com"
             disabled={submitting}
+            required
+            aria-invalid={Boolean(fieldErrors.email)}
+            aria-describedby={fieldErrors.email ? 'register-email-error' : undefined}
           />
-
-          <PasswordInput
-            id="register-confirmPassword"
-            name="confirmPassword"
-            label="Confirm Password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            autoComplete="new-password"
-            placeholder="Re-enter your password"
-            error={fieldErrors.confirmPassword}
-            disabled={submitting}
-          />
-
-          <button
-            type="submit"
-            className="pr-btn pr-btn--primary pr-btn--full"
-            disabled={submitting}
-          >
-            {submitting ? 'Creating Account...' : 'Create Account'}
-          </button>
-        </form>
-
-        <div className="pr-card-footer">
-          <span>
-            Already have an account? <Link to="/login">Sign in</Link>
-          </span>
-          <span>
-            Need a new verification link? <Link to="/resend-verification">Resend verification</Link>
-          </span>
+          {fieldErrors.email && (
+            <p id="register-email-error" className="pr-field-error" role="alert">
+              {fieldErrors.email}
+            </p>
+          )}
         </div>
-      </section>
-    </div>
+
+        <PasswordInput
+          id="register-password"
+          name="password"
+          label="Password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="new-password"
+          placeholder="Create a strong password"
+          error={fieldErrors.password}
+          showPolicy
+          disabled={submitting}
+        />
+
+        <PasswordInput
+          id="register-confirmPassword"
+          name="confirmPassword"
+          label="Confirm Password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          autoComplete="new-password"
+          placeholder="Re-enter your password"
+          error={fieldErrors.confirmPassword}
+          disabled={submitting}
+        />
+
+        <button
+          type="submit"
+          className="pr-btn pr-btn--primary pr-btn--full"
+          disabled={submitting}
+        >
+          {submitting ? 'Creating Account...' : 'Create Account'}
+        </button>
+      </form>
+
+      <div className="pr-card-footer">
+        <span>
+          Already have an account? <Link to="/login">Sign in</Link>
+        </span>
+        <span>
+          Need a new verification link? <Link to="/resend-verification">Resend verification</Link>
+        </span>
+      </div>
+    </AuthSplitShell>
   );
 }

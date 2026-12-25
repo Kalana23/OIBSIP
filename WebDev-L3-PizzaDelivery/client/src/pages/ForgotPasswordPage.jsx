@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
+import { AuthSplitShell } from '../components/AuthSplitShell';
 import { AlertBanner } from '../components/AlertBanner';
 import { ApiError } from '../services/authClient';
 import { validateEmail } from '../utils/authSecurity';
+import { VISUAL_ASSETS } from '../data/previewCatalog';
 
 const GENERIC_FORGOT_FALLBACK =
   'If an eligible PIZZA RUSH account matches that email address, a password reset link has been sent. Please check your inbox.';
@@ -44,72 +46,67 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <div className="pr-auth-wrap">
-      <section className="pr-card" aria-labelledby="forgot-password-heading">
-        <div className="pr-card-header">
-          <span className="pr-card-kicker">PIZZA RUSH &bull; Account Recovery</span>
-          <h1 id="forgot-password-heading" className="pr-card-title">
-            Reset Your Password
-          </h1>
-          <p className="pr-card-subtitle">
-            Enter your registered email address and we will send you a single-use password reset
-            link if your account is eligible.
-          </p>
-        </div>
+    <AuthSplitShell
+      eyebrow="PIZZA RUSH • Account Recovery"
+      title="Reset Your Password"
+      subtitle="Enter your registered email address and we will send a single-use password reset link if your account is eligible."
+      headingId="forgot-password-heading"
+      visualImage={VISUAL_ASSETS.chicken}
+      visualHeading="Safe Account Recovery."
+      visualCopy="Single-use 15-minute reset links with automatic revocation of all prior sessions upon reset."
+    >
+      {successMessage && (
+        <AlertBanner variant="success" title="Reset Instructions Sent">
+          {successMessage}
+        </AlertBanner>
+      )}
 
-        {successMessage && (
-          <AlertBanner variant="success" title="Reset Instructions Sent">
-            {successMessage}
-          </AlertBanner>
-        )}
+      {formError && (
+        <AlertBanner variant="error" title="Request Failed">
+          {formError}
+        </AlertBanner>
+      )}
 
-        {formError && (
-          <AlertBanner variant="error" title="Request Failed">
-            {formError}
-          </AlertBanner>
-        )}
-
-        <form className="pr-form" onSubmit={handleSubmit} noValidate>
-          <div className="pr-field">
-            <label className="pr-label" htmlFor="forgot-email">
-              Email Address
-            </label>
-            <input
-              id="forgot-email"
-              name="email"
-              type="email"
-              className="pr-input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              placeholder="you@example.com"
-              disabled={submitting}
-              required
-              aria-invalid={Boolean(fieldError)}
-              aria-describedby={fieldError ? 'forgot-email-error' : undefined}
-            />
-            {fieldError && (
-              <p id="forgot-email-error" className="pr-field-error" role="alert">
-                {fieldError}
-              </p>
-            )}
-          </div>
-
-          <button
-            type="submit"
-            className="pr-btn pr-btn--primary pr-btn--full"
+      <form className="pr-form" onSubmit={handleSubmit} noValidate>
+        <div className="pr-field">
+          <label className="pr-label" htmlFor="forgot-email">
+            Email Address
+          </label>
+          <input
+            id="forgot-email"
+            name="email"
+            type="email"
+            className="pr-input"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            placeholder="you@example.com"
             disabled={submitting}
-          >
-            {submitting ? 'Sending Reset Link...' : 'Send Password Reset Link'}
-          </button>
-        </form>
-
-        <div className="pr-card-footer">
-          <span>
-            Remembered your password? <Link to="/login">Back to sign in</Link>
-          </span>
+            required
+            aria-invalid={Boolean(fieldError)}
+            aria-describedby={fieldError ? 'forgot-email-error' : undefined}
+          />
+          {fieldError && (
+            <p id="forgot-email-error" className="pr-field-error" role="alert">
+              {fieldError}
+            </p>
+          )}
         </div>
-      </section>
-    </div>
+
+        <button
+          type="submit"
+          className="pr-btn pr-btn--primary pr-btn--full"
+          disabled={submitting}
+        >
+          {submitting ? 'Sending Reset Link...' : 'Send Password Reset Link'}
+        </button>
+      </form>
+
+      <div className="pr-card-footer">
+        <span>
+          Remembered your password? <Link to="/login">Back to sign in</Link>
+        </span>
+      </div>
+    </AuthSplitShell>
   );
 }

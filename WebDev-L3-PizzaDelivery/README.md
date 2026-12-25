@@ -27,11 +27,12 @@ PIZZA RUSH is a full-stack MERN pizza delivery web application being built in st
 - **Backend Authentication, Email & Session Suite (`server/`):**
   - OWASP hardened `scrypt` password hashing (`N=32768, r=8, p=3`), password-bound email verification, resend cooldown, forgot/reset password with `credentialVersion` JWT invalidation, Nodemailer Gmail SMTP integration, rotating `HttpOnly` refresh cookies with reuse-triggered family revocation, single-session logout, and logout-all devices
   - Live Atlas + Gmail controlled E2E verified (`25 / 25` scenarios) and backend automated suite (`47 / 47` across 9 suites); normal backend preserves `AUTH_ENABLED=false` and `EMAIL_ENABLED=false` by default
-- **Frontend Authentication UI & Secure Session Integration (`client/src/`):**
+- **Frontend UI & Authentication (`client/src/` — PIZZA RUSH Future Edition):**
+  - Futuristic dark obsidian/carbon/fire-orange visual system (`Space Grotesk` + `Plus Jakarta Sans`), 6 bespoke local 3D pizza studio images (`client/src/assets/images/`), and responsive desktop/tablet/mobile layouts (`360px+`)
   - Memory-only access JWT client (`services/authClient.js`) with zero `localStorage`/`sessionStorage` persistence, `credentials: 'include'`, `X-CSRF-Protection: 1`, and single-flight in-tab + cross-tab (`navigator.locks` + `BroadcastChannel`) refresh coordination
-  - Responsive PIZZA RUSH routes: `/`, `/register`, `/login`, `/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password`, `/account` (`ProtectedRoute`), and `/admin` (`AdminRoute`)
-  - Immediate URL fragment stripping (`#token=...` cleared via `history.replaceState`) on `/verify-email` and `/reset-password`
-  - Automated Vitest + Testing Library suite (`14 / 14`), `oxlint` (`0` warnings/errors), and Vite production build verified
+  - Complete customer & admin routes: `/`, `/menu`, `/build-pizza`, `/offers`, `/track-order`, `/cart`, `/checkout`, `/register`, `/login`, `/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password`, `/account` (`ProtectedRoute`), and `/admin` (`AdminRoute`)
+  - Immediate URL fragment stripping (`#token=...` cleared via `history.replaceState`) on `/verify-email` and `/reset-password`, and context-sensitive `AUTH_DISABLED` disclosure inside auth screens (never cluttering the public homepage)
+  - Automated Vitest + Testing Library suite (`18 / 18`), `oxlint` (`0` warnings/errors), and Vite production build verified
 
 ### Planned for Upcoming Phases (Not Yet Implemented)
 - Pizza catalog, custom pizza builder, cart, order placement, and admin inventory APIs & UI
@@ -155,3 +156,4 @@ npm run build
 - [Step 14B Atlas Provisioning QA Report](docs/PHASE_03_Step_14B_Atlas_Provisioning_QA_Report.md)
 - [Step 14C Live Auth & Email QA Report](docs/PHASE_03_Step_14C_Live_Auth_Email_QA_Report.md)
 - [Step 15 Frontend Authentication Report](docs/PHASE_03_Step_15_Frontend_Authentication_Report.md)
+- [PIZZA RUSH Future Edition UI/UX Redesign Report](docs/PIZZA_RUSH_UI_UX_REDESIGN_Report.md)

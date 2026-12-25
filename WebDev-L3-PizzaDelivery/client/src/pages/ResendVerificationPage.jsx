@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
+import { AuthSplitShell } from '../components/AuthSplitShell';
 import { AlertBanner } from '../components/AlertBanner';
 import { PasswordInput } from '../components/PasswordInput';
 import { ApiError } from '../services/authClient';
 import { validateEmail } from '../utils/authSecurity';
+import { VISUAL_ASSETS } from '../data/previewCatalog';
 
 const GENERIC_RESEND_FALLBACK =
   'If your account is eligible for email verification, a new verification link has been sent to your inbox.';
@@ -53,84 +55,79 @@ export function ResendVerificationPage() {
   }
 
   return (
-    <div className="pr-auth-wrap">
-      <section className="pr-card" aria-labelledby="resend-heading">
-        <div className="pr-card-header">
-          <span className="pr-card-kicker">PIZZA RUSH &bull; Email Verification</span>
-          <h1 id="resend-heading" className="pr-card-title">
-            Resend Verification Email
-          </h1>
-          <p className="pr-card-subtitle">
-            Enter your email and registration password to request a fresh verification link. Any
-            previous unused link will be invalidated.
-          </p>
-        </div>
+    <AuthSplitShell
+      eyebrow="PIZZA RUSH • Email Verification"
+      title="Resend Verification Email"
+      subtitle="Enter your email and registration password to request a fresh link. Any previous unused link will be invalidated."
+      headingId="resend-heading"
+      visualImage={VISUAL_ASSETS.veggie}
+      visualHeading="Fresh Link, Single Use."
+      visualCopy="Protected by per-account cooldowns and automatic invalidation of superseded verification tokens."
+    >
+      {successMessage && (
+        <AlertBanner variant="success" title="Request Received">
+          {successMessage}
+        </AlertBanner>
+      )}
 
-        {successMessage && (
-          <AlertBanner variant="success" title="Request Received">
-            {successMessage}
-          </AlertBanner>
-        )}
+      {formError && (
+        <AlertBanner variant="error" title="Could Not Resend Verification">
+          {formError}
+        </AlertBanner>
+      )}
 
-        {formError && (
-          <AlertBanner variant="error" title="Could Not Resend Verification">
-            {formError}
-          </AlertBanner>
-        )}
-
-        <form className="pr-form" onSubmit={handleSubmit} noValidate>
-          <div className="pr-field">
-            <label className="pr-label" htmlFor="resend-email">
-              Email Address
-            </label>
-            <input
-              id="resend-email"
-              name="email"
-              type="email"
-              className="pr-input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              placeholder="you@example.com"
-              disabled={submitting}
-              required
-              aria-invalid={Boolean(fieldErrors.email)}
-              aria-describedby={fieldErrors.email ? 'resend-email-error' : undefined}
-            />
-            {fieldErrors.email && (
-              <p id="resend-email-error" className="pr-field-error" role="alert">
-                {fieldErrors.email}
-              </p>
-            )}
-          </div>
-
-          <PasswordInput
-            id="resend-password"
-            name="password"
-            label="Registration Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            placeholder="Enter your registration password"
-            error={fieldErrors.password}
+      <form className="pr-form" onSubmit={handleSubmit} noValidate>
+        <div className="pr-field">
+          <label className="pr-label" htmlFor="resend-email">
+            Email Address
+          </label>
+          <input
+            id="resend-email"
+            name="email"
+            type="email"
+            className="pr-input"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            placeholder="you@example.com"
             disabled={submitting}
+            required
+            aria-invalid={Boolean(fieldErrors.email)}
+            aria-describedby={fieldErrors.email ? 'resend-email-error' : undefined}
           />
-
-          <button
-            type="submit"
-            className="pr-btn pr-btn--primary pr-btn--full"
-            disabled={submitting}
-          >
-            {submitting ? 'Sending Verification...' : 'Send New Verification Link'}
-          </button>
-        </form>
-
-        <div className="pr-card-footer">
-          <span>
-            Already verified? <Link to="/login">Sign in</Link>
-          </span>
+          {fieldErrors.email && (
+            <p id="resend-email-error" className="pr-field-error" role="alert">
+              {fieldErrors.email}
+            </p>
+          )}
         </div>
-      </section>
-    </div>
+
+        <PasswordInput
+          id="resend-password"
+          name="password"
+          label="Registration Password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+          placeholder="Enter your registration password"
+          error={fieldErrors.password}
+          disabled={submitting}
+        />
+
+        <button
+          type="submit"
+          className="pr-btn pr-btn--primary pr-btn--full"
+          disabled={submitting}
+        >
+          {submitting ? 'Sending Verification...' : 'Send New Verification Link'}
+        </button>
+      </form>
+
+      <div className="pr-card-footer">
+        <span>
+          Already verified? <Link to="/login">Sign in</Link>
+        </span>
+      </div>
+    </AuthSplitShell>
   );
 }

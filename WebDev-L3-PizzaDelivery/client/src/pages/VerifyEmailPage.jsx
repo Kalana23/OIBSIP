@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
+import { AuthSplitShell } from '../components/AuthSplitShell';
 import { AlertBanner } from '../components/AlertBanner';
 import { PasswordInput } from '../components/PasswordInput';
 import { ApiError } from '../services/authClient';
 import { clearFragmentFromUrl, peekFragmentToken } from '../utils/authSecurity';
+import { VISUAL_ASSETS } from '../data/previewCatalog';
 
 export function VerifyEmailPage() {
   const { verifyEmail } = useAuth();
   const routerLocation = useLocation();
   const navigate = useNavigate();
-  // Pure read on initial render (StrictMode-safe), then clear URL fragment on mount commit.
   const [token, setToken] = useState(
     () => peekFragmentToken(window.location) || peekFragmentToken(routerLocation)
   );
@@ -51,7 +52,6 @@ export function VerifyEmailPage() {
         (response && response.message) ||
           'Email verified successfully. You may now sign in to your PIZZA RUSH account.'
       );
-      // Clear sensitive token & password from memory immediately after verification.
       setToken('');
       setPassword('');
     } catch (error) {
@@ -66,85 +66,81 @@ export function VerifyEmailPage() {
   }
 
   return (
-    <div className="pr-auth-wrap">
-      <section className="pr-card" aria-labelledby="verify-email-heading">
-        <div className="pr-card-header">
-          <span className="pr-card-kicker">PIZZA RUSH &bull; Account Activation</span>
-          <h1 id="verify-email-heading" className="pr-card-title">
-            Verify Your Email Address
-          </h1>
-          <p className="pr-card-subtitle">
-            For your security, confirm your original registration password to activate your account.
-          </p>
+    <AuthSplitShell
+      eyebrow="PIZZA RUSH • Account Activation"
+      title="Verify Your Email Address"
+      subtitle="For your security, confirm your original registration password to activate your account."
+      headingId="verify-email-heading"
+      visualImage={VISUAL_ASSETS.deconstructedPizza}
+      visualHeading="Password-Bound Activation."
+      visualCopy="Your verification token is read strictly into memory and cleared immediately from your browser URL."
+    >
+      {verifiedMessage ? (
+        <div>
+          <AlertBanner variant="success" title="Email Verified">
+            {verifiedMessage}
+          </AlertBanner>
+          <Link to="/login" className="pr-btn pr-btn--primary pr-btn--full">
+            Proceed to Sign In
+          </Link>
         </div>
-
-        {verifiedMessage ? (
-          <div>
-            <AlertBanner variant="success" title="Email Verified">
-              {verifiedMessage}
-            </AlertBanner>
-            <Link to="/login" className="pr-btn pr-btn--primary pr-btn--full">
-              Proceed to Sign In
+      ) : !token ? (
+        <div>
+          <AlertBanner variant="warning" title="Verification Token Not Found">
+            This page requires a valid verification link from your PIZZA RUSH email. For security,
+            verification tokens are cleared from your address bar as soon as the page opens.
+          </AlertBanner>
+          <div className="pr-action-stack">
+            <Link to="/resend-verification" className="pr-btn pr-btn--primary pr-btn--full">
+              Request a New Verification Link
+            </Link>
+            <Link to="/login" className="pr-btn pr-btn--secondary pr-btn--full">
+              Back to Sign In
             </Link>
           </div>
-        ) : !token ? (
-          <div>
-            <AlertBanner variant="warning" title="Verification Token Not Found">
-              This page requires a valid verification link from your PIZZA RUSH email. For security,
-              verification tokens are cleared from your address bar as soon as the page opens.
-            </AlertBanner>
-            <div className="pr-action-stack">
-              <Link to="/resend-verification" className="pr-btn pr-btn--primary pr-btn--full">
-                Request a New Verification Link
-              </Link>
-              <Link to="/login" className="pr-btn pr-btn--secondary pr-btn--full">
-                Back to Sign In
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <>
-            <AlertBanner variant="info" title="Security Check Active">
-              Your verification token was captured securely in memory and removed from the browser
-              address bar.
-            </AlertBanner>
-
-            {formError && (
-              <AlertBanner variant="error" title="Verification Failed">
-                {formError}
-              </AlertBanner>
-            )}
-
-            <form className="pr-form" onSubmit={handleSubmit} noValidate>
-              <PasswordInput
-                id="verify-password"
-                name="password"
-                label="Registration Password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                placeholder="Enter the password you registered with"
-                error={fieldError}
-                disabled={submitting}
-              />
-
-              <button
-                type="submit"
-                className="pr-btn pr-btn--primary pr-btn--full"
-                disabled={submitting}
-              >
-                {submitting ? 'Verifying Email...' : 'Verify Email Address'}
-              </button>
-            </form>
-          </>
-        )}
-
-        <div className="pr-card-footer">
-          <span>
-            Link expired? <Link to="/resend-verification">Resend verification email</Link>
-          </span>
         </div>
-      </section>
-    </div>
+      ) : (
+        <>
+          <AlertBanner variant="info" title="Security Check Active">
+            Your verification token was captured securely in memory and removed from the browser
+            address bar.
+          </AlertBanner>
+
+          {formError && (
+            <AlertBanner variant="error" title="Verification Failed">
+              {formError}
+            </AlertBanner>
+          )}
+
+          <form className="pr-form" onSubmit={handleSubmit} noValidate>
+            <PasswordInput
+              id="verify-password"
+              name="password"
+              label="Registration Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              placeholder="Enter the password you registered with"
+              error={fieldError}
+              disabled={submitting}
+            />
+
+            <button
+              type="submit"
+              className="pr-btn pr-btn--primary pr-btn--full"
+              disabled={submitting}
+            >
+              {submitting ? 'Verifying Email...' : 'Verify Email Address'}
+            </button>
+          </form>
+        </>
+      )}
+
+      <div className="pr-card-footer">
+        <span>
+          Link expired? <Link to="/resend-verification">Resend verification email</Link>
+        </span>
+      </div>
+    </AuthSplitShell>
   );
 }

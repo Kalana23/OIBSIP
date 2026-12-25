@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
+import { AuthSplitShell } from '../components/AuthSplitShell';
 import { AlertBanner } from '../components/AlertBanner';
 import { PasswordInput } from '../components/PasswordInput';
 import { ApiError } from '../services/authClient';
@@ -9,12 +10,12 @@ import {
   evaluatePasswordPolicy,
   peekFragmentToken,
 } from '../utils/authSecurity';
+import { VISUAL_ASSETS } from '../data/previewCatalog';
 
 export function ResetPasswordPage() {
   const { resetPassword } = useAuth();
   const routerLocation = useLocation();
   const navigate = useNavigate();
-  // Pure read on initial render (StrictMode-safe), then clear URL fragment on mount commit.
   const [token, setToken] = useState(
     () => peekFragmentToken(window.location) || peekFragmentToken(routerLocation)
   );
@@ -80,99 +81,94 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <div className="pr-auth-wrap">
-      <section className="pr-card" aria-labelledby="reset-password-heading">
-        <div className="pr-card-header">
-          <span className="pr-card-kicker">PIZZA RUSH &bull; Choose New Password</span>
-          <h1 id="reset-password-heading" className="pr-card-title">
-            Set a New Password
-          </h1>
-          <p className="pr-card-subtitle">
-            Completing your password reset will sign out all existing active sessions for your
-            account.
-          </p>
+    <AuthSplitShell
+      eyebrow="PIZZA RUSH • Choose New Password"
+      title="Set a New Password"
+      subtitle="Completing your password reset will sign out all existing active sessions for your account."
+      headingId="reset-password-heading"
+      visualImage={VISUAL_ASSETS.pepperoni}
+      visualHeading="Instant Global Session Revocation."
+      visualCopy="Your reset token is kept only in memory and invalidated immediately after your password updates."
+    >
+      {successMessage ? (
+        <div>
+          <AlertBanner variant="success" title="Password Updated">
+            {successMessage}
+          </AlertBanner>
+          <Link to="/login" className="pr-btn pr-btn--primary pr-btn--full">
+            Sign In With New Password
+          </Link>
         </div>
-
-        {successMessage ? (
-          <div>
-            <AlertBanner variant="success" title="Password Updated">
-              {successMessage}
-            </AlertBanner>
-            <Link to="/login" className="pr-btn pr-btn--primary pr-btn--full">
-              Sign In With New Password
+      ) : !token ? (
+        <div>
+          <AlertBanner variant="warning" title="Reset Token Not Found">
+            This page requires a valid password reset link from your PIZZA RUSH email. For security,
+            reset tokens are removed from your address bar as soon as the page opens.
+          </AlertBanner>
+          <div className="pr-action-stack">
+            <Link to="/forgot-password" className="pr-btn pr-btn--primary pr-btn--full">
+              Request a New Reset Link
+            </Link>
+            <Link to="/login" className="pr-btn pr-btn--secondary pr-btn--full">
+              Back to Sign In
             </Link>
           </div>
-        ) : !token ? (
-          <div>
-            <AlertBanner variant="warning" title="Reset Token Not Found">
-              This page requires a valid password reset link from your PIZZA RUSH email. For
-              security, reset tokens are removed from your address bar as soon as the page opens.
-            </AlertBanner>
-            <div className="pr-action-stack">
-              <Link to="/forgot-password" className="pr-btn pr-btn--primary pr-btn--full">
-                Request a New Reset Link
-              </Link>
-              <Link to="/login" className="pr-btn pr-btn--secondary pr-btn--full">
-                Back to Sign In
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <>
-            <AlertBanner variant="info" title="Security Check Active">
-              Your reset token was captured securely in memory and removed from the browser address
-              bar.
-            </AlertBanner>
-
-            {formError && (
-              <AlertBanner variant="error" title="Password Reset Failed">
-                {formError}
-              </AlertBanner>
-            )}
-
-            <form className="pr-form" onSubmit={handleSubmit} noValidate>
-              <PasswordInput
-                id="reset-newPassword"
-                name="newPassword"
-                label="New Password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                autoComplete="new-password"
-                placeholder="Choose a strong new password"
-                error={fieldErrors.newPassword}
-                showPolicy
-                disabled={submitting}
-              />
-
-              <PasswordInput
-                id="reset-confirmPassword"
-                name="confirmPassword"
-                label="Confirm New Password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                autoComplete="new-password"
-                placeholder="Re-enter your new password"
-                error={fieldErrors.confirmPassword}
-                disabled={submitting}
-              />
-
-              <button
-                type="submit"
-                className="pr-btn pr-btn--primary pr-btn--full"
-                disabled={submitting}
-              >
-                {submitting ? 'Updating Password...' : 'Reset Password'}
-              </button>
-            </form>
-          </>
-        )}
-
-        <div className="pr-card-footer">
-          <span>
-            Reset link expired? <Link to="/forgot-password">Request another link</Link>
-          </span>
         </div>
-      </section>
-    </div>
+      ) : (
+        <>
+          <AlertBanner variant="info" title="Security Check Active">
+            Your reset token was captured securely in memory and removed from the browser address
+            bar.
+          </AlertBanner>
+
+          {formError && (
+            <AlertBanner variant="error" title="Password Reset Failed">
+              {formError}
+            </AlertBanner>
+          )}
+
+          <form className="pr-form" onSubmit={handleSubmit} noValidate>
+            <PasswordInput
+              id="reset-newPassword"
+              name="newPassword"
+              label="New Password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+              placeholder="Choose a strong new password"
+              error={fieldErrors.newPassword}
+              showPolicy
+              disabled={submitting}
+            />
+
+            <PasswordInput
+              id="reset-confirmPassword"
+              name="confirmPassword"
+              label="Confirm New Password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              autoComplete="new-password"
+              placeholder="Re-enter your new password"
+              error={fieldErrors.confirmPassword}
+              disabled={submitting}
+            />
+
+            <button
+              type="submit"
+              className="pr-btn pr-btn--primary pr-btn--full"
+              disabled={submitting}
+            >
+              {submitting ? 'Updating Password...' : 'Reset Password'}
+            </button>
+          </form>
+        </>
+      )}
+
+      <div className="pr-card-footer">
+        <span>
+          Reset link expired? <Link to="/forgot-password">Request another link</Link>
+        </span>
+      </div>
+    </AuthSplitShell>
   );
 }

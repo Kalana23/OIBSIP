@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import { AuthProvider } from '../context/AuthContext';
+import { CartProvider } from '../context/CartContext';
+import { ToastProvider } from '../context/ToastContext';
 import { createAuthClient } from '../services/authClient';
 
 function jsonResponse(status, body) {
@@ -23,9 +25,13 @@ function renderApp({ initialEntries = ['/'], fetchImpl, skipInitialBootstrap = f
 
   const view = render(
     <MemoryRouter initialEntries={initialEntries}>
-      <AuthProvider client={client} skipInitialBootstrap={skipInitialBootstrap}>
-        <AppRoutes />
-      </AuthProvider>
+      <ToastProvider>
+        <CartProvider>
+          <AuthProvider client={client} skipInitialBootstrap={skipInitialBootstrap}>
+            <AppRoutes />
+          </AuthProvider>
+        </CartProvider>
+      </ToastProvider>
     </MemoryRouter>
   );
 
