@@ -214,7 +214,7 @@ describe('PIZZA RUSH Frontend Authentication Integration', () => {
     });
 
     expect(
-      await screen.findByRole('heading', { name: 'Sign In to Your Account' })
+      await screen.findByRole('heading', { name: 'Welcome Back' })
     ).toBeInTheDocument();
 
     // First attempt: unverified email shows resend link
@@ -235,7 +235,7 @@ describe('PIZZA RUSH Frontend Authentication Integration', () => {
     // Single-device logout
     await user.click(screen.getByRole('button', { name: 'Sign Out (This Device)' }));
     expect(
-      await screen.findByRole('heading', { name: 'Sign In to Your Account' })
+      await screen.findByRole('heading', { name: 'Welcome Back' })
     ).toBeInTheDocument();
     expect(logoutCalled).toBe(true);
 
@@ -247,7 +247,7 @@ describe('PIZZA RUSH Frontend Authentication Integration', () => {
 
     await user.click(screen.getByRole('button', { name: 'Sign Out From All Devices' }));
     expect(
-      await screen.findByRole('heading', { name: 'Sign In to Your Account' })
+      await screen.findByRole('heading', { name: 'Welcome Back' })
     ).toBeInTheDocument();
     expect(logoutAllCalled).toBe(true);
   });
@@ -351,7 +351,7 @@ describe('PIZZA RUSH Frontend Authentication Integration', () => {
       skipInitialBootstrap: false,
     });
 
-    expect(await screen.findByText('Authentication Service Paused')).toBeInTheDocument();
+    expect(await screen.findByText('Sign-In Temporarily Unavailable')).toBeInTheDocument();
     const menuBtn = screen.getByRole('button', { name: 'Menu' });
     expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
     await user.click(menuBtn);

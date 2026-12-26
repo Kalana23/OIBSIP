@@ -2,6 +2,10 @@ import { useMemo, useState } from 'react';
 import { useCart } from '../context/useCart';
 import { useToast } from '../context/useToast';
 import {
+  IngredientSwatch,
+  RealisticPizzaStage,
+} from '../components/RealisticPizzaStage';
+import {
   formatCurrency,
   PIZZA_SIZES,
   PREVIEW_BUILDER_INGREDIENTS,
@@ -21,7 +25,8 @@ export function BuildPizzaPage() {
   const [sauceId, setSauceId] = useState(DEFAULT_SAUCE);
   const [cheeseId, setCheeseId] = useState(DEFAULT_CHEESE);
   const [selectedVeggies, setSelectedVeggies] = useState(['veg-basil', 'veg-cherry-tomato']);
-  const [selectedMeats, setSelectedMeats] = useState([]);
+  const [selectedMeats, setSelectedMeats] = useState(['meat-pepperoni']);
+  const [viewMode, setViewMode] = useState('assembled');
   const [quantity, setQuantity] = useState(1);
 
   const selectedSize = PIZZA_SIZES.find((s) => s.id === sizeId) || PIZZA_SIZES[0];
@@ -36,11 +41,11 @@ export function BuildPizzaPage() {
     PREVIEW_BUILDER_INGREDIENTS.cheese[0];
 
   const activeToppings = useMemo(() => {
+    const meats = PREVIEW_BUILDER_INGREDIENTS.meat.filter((m) => selectedMeats.includes(m.id));
     const veggies = PREVIEW_BUILDER_INGREDIENTS.vegetable.filter((v) =>
       selectedVeggies.includes(v.id)
     );
-    const meats = PREVIEW_BUILDER_INGREDIENTS.meat.filter((m) => selectedMeats.includes(m.id));
-    return [...veggies, ...meats];
+    return [...meats, ...veggies];
   }, [selectedVeggies, selectedMeats]);
 
   const unitPricePaise = useMemo(() => {
@@ -71,6 +76,7 @@ export function BuildPizzaPage() {
     setCheeseId(DEFAULT_CHEESE);
     setSelectedVeggies(['veg-basil']);
     setSelectedMeats([]);
+    setViewMode('assembled');
     setQuantity(1);
   }
 
@@ -107,7 +113,7 @@ export function BuildPizzaPage() {
 
     pushToast({
       title: 'Custom Pizza Added',
-      message: `${selectedSize.label} custom pizza added to your preview cart.`,
+      message: `${selectedSize.label} custom pizza added to your order.`,
       variant: 'success',
     });
     openDrawer();
@@ -117,63 +123,66 @@ export function BuildPizzaPage() {
     <div className="pr-container pr-section--compact">
       <div className="pr-section-head">
         <div>
-          <span className="pr-eyebrow">Interactive 3D Layer Studio</span>
+          <span className="pr-eyebrow">PIZZA RUSH &bull; Interactive Pizza Studio</span>
           <h1 className="pr-section-title">Build Your Own Pizza</h1>
           <p className="pr-section-subtitle">
-            Aligned with PIZZA RUSH&apos;s 5-category ingredient model (base, sauce, cheese,
-            vegetables, meat). Preview prices are calculated locally for visualization and will be
-            authoritatively validated by the backend at checkout.
+            Select your crust, sauce, cheese, fresh vegetables, and savory meats—preview your
+            creation assembled or inspect every floating layer in 3D exploded view.
           </p>
         </div>
-        <span className="pr-preview-tag">Interactive Preview Studio</span>
+        <span className="pr-preview-tag">Live Preview Pricing</span>
       </div>
 
       <div className="pr-builder-grid">
-        {/* LEFT: STICKY 3D LAYER VISUALIZER & LIVE SUMMARY */}
+        {/* LEFT: STICKY REALISTIC PIZZA STAGE & LIVE SUMMARY */}
         <div className="pr-builder-sticky">
           <div className="pr-builder-stage">
-            <span className="pr-eyebrow" style={{ marginBottom: '4px' }}>
-              Live 3D Layer Stack
-            </span>
-            <p className="pr-muted" style={{ fontSize: '13px' }}>
-              {selectedSize.label} &bull; {activeToppings.length} topping
-              {activeToppings.length === 1 ? '' : 's'} selected
-            </p>
+            <div className="pr-builder-stage-head">
+              <div>
+                <span className="pr-eyebrow" style={{ marginBottom: '2px' }}>
+                  Live Kitchen Preview
+                </span>
+                <p className="pr-muted" style={{ fontSize: '13px' }}>
+                  {selectedSize.label} &bull; {activeToppings.length} topping
+                  {activeToppings.length === 1 ? '' : 's'}
+                </p>
+              </div>
 
-            <div className="pr-layer-stack" aria-hidden="true">
-              <div
-                className="pr-layer-disc pr-layer-disc--base"
-                style={{ backgroundColor: selectedBase.layerColor }}
-              />
-              <div
-                className="pr-layer-disc pr-layer-disc--sauce"
-                style={{ backgroundColor: selectedSauce.layerColor }}
-              />
-              <div
-                className="pr-layer-disc pr-layer-disc--cheese"
-                style={{ backgroundColor: selectedCheese.layerColor }}
-              />
-              <div className="pr-layer-toppings">
-                {activeToppings.map((t) => (
-                  <span
-                    key={t.id}
-                    className="pr-topping-dot"
-                    style={{ backgroundColor: t.layerColor }}
-                    title={t.name}
-                  />
-                ))}
+              <div className="pr-view-toggle" role="group" aria-label="Pizza preview view mode">
+                <button
+                  type="button"
+                  className={`pr-view-toggle-btn ${
+                    viewMode === 'assembled' ? 'pr-view-toggle-btn--active' : ''
+                  }`}
+                  aria-pressed={viewMode === 'assembled'}
+                  onClick={() => setViewMode('assembled')}
+                >
+                  Assembled
+                </button>
+                <button
+                  type="button"
+                  className={`pr-view-toggle-btn ${
+                    viewMode === 'exploded' ? 'pr-view-toggle-btn--active' : ''
+                  }`}
+                  aria-pressed={viewMode === 'exploded'}
+                  onClick={() => setViewMode('exploded')}
+                >
+                  Exploded Layers
+                </button>
               </div>
             </div>
 
-            <div
-              style={{
-                marginTop: '14px',
-                paddingTop: '16px',
-                borderTop: '1px solid var(--pr-border)',
-                textAlign: 'left',
-              }}
-            >
-              <dl className="pr-meta-list" style={{ gridTemplateColumns: '90px 1fr' }}>
+            <RealisticPizzaStage
+              selectedSize={selectedSize}
+              selectedBase={selectedBase}
+              selectedSauce={selectedSauce}
+              selectedCheese={selectedCheese}
+              activeToppings={activeToppings}
+              viewMode={viewMode}
+            />
+
+            <div className="pr-builder-summary">
+              <dl className="pr-meta-list" style={{ gridTemplateColumns: '86px 1fr' }}>
                 <dt>Size</dt>
                 <dd>{selectedSize.label}</dd>
                 <dt>Base</dt>
@@ -186,20 +195,11 @@ export function BuildPizzaPage() {
                 <dd>
                   {activeToppings.length > 0
                     ? activeToppings.map((t) => t.name).join(', ')
-                    : 'None selected'}
+                    : 'Cheese & Sauce Only'}
                 </dd>
               </dl>
 
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginTop: '18px',
-                  paddingTop: '14px',
-                  borderTop: '1px solid var(--pr-border)',
-                }}
-              >
+              <div className="pr-builder-price-row">
                 <div className="pr-qty-controls">
                   <button
                     type="button"
@@ -224,15 +224,7 @@ export function BuildPizzaPage() {
                   <div className="pr-muted" style={{ fontSize: '12px' }}>
                     Estimated Preview Price
                   </div>
-                  <strong
-                    style={{
-                      fontFamily: 'var(--pr-font-display)',
-                      fontSize: '26px',
-                      color: 'var(--pr-gold)',
-                    }}
-                  >
-                    {formatCurrency(totalPaise)}
-                  </strong>
+                  <strong className="pr-builder-price-val">{formatCurrency(totalPaise)}</strong>
                 </div>
               </div>
 
@@ -253,8 +245,8 @@ export function BuildPizzaPage() {
           </div>
         </div>
 
-        {/* RIGHT: STEP-BY-STEP INGREDIENT SELECTORS */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+        {/* RIGHT: STEP-BY-STEP INGREDIENT SELECTORS WITH REALISTIC SWATCHES */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
           <section className="pr-glass-card" aria-labelledby="step-size">
             <h2 id="step-size" style={{ fontSize: '19px', marginBottom: '14px' }}>
               1. Choose Size
@@ -264,6 +256,7 @@ export function BuildPizzaPage() {
                 <button
                   key={sz.id}
                   type="button"
+                  aria-pressed={sizeId === sz.id}
                   className={`pr-chip ${sizeId === sz.id ? 'pr-chip--active' : ''}`}
                   onClick={() => setSizeId(sz.id)}
                 >
@@ -283,16 +276,22 @@ export function BuildPizzaPage() {
                 <button
                   key={item.id}
                   type="button"
-                  className={`pr-option-tile ${baseId === item.id ? 'pr-option-tile--selected' : ''}`}
+                  aria-pressed={baseId === item.id}
+                  className={`pr-option-tile pr-option-tile--with-swatch ${
+                    baseId === item.id ? 'pr-option-tile--selected' : ''
+                  }`}
                   disabled={!item.available}
                   onClick={() => setBaseId(item.id)}
                 >
-                  <strong>{item.name}</strong>
-                  <span className="pr-muted" style={{ fontSize: '12px' }}>
-                    {item.note}
-                  </span>
-                  <span style={{ color: 'var(--pr-gold)', fontSize: '13px', fontWeight: 700 }}>
-                    {formatCurrency(item.pricePaise)}
+                  <IngredientSwatch item={item} />
+                  <span className="pr-option-meta">
+                    <strong>{item.name}</strong>
+                    <span className="pr-muted" style={{ fontSize: '12px' }}>
+                      {item.note}
+                    </span>
+                    <span style={{ color: 'var(--pr-gold)', fontSize: '13px', fontWeight: 700 }}>
+                      {formatCurrency(item.pricePaise)}
+                    </span>
                   </span>
                 </button>
               ))}
@@ -308,16 +307,22 @@ export function BuildPizzaPage() {
                 <button
                   key={item.id}
                   type="button"
-                  className={`pr-option-tile ${sauceId === item.id ? 'pr-option-tile--selected' : ''}`}
+                  aria-pressed={sauceId === item.id}
+                  className={`pr-option-tile pr-option-tile--with-swatch ${
+                    sauceId === item.id ? 'pr-option-tile--selected' : ''
+                  }`}
                   disabled={!item.available}
                   onClick={() => setSauceId(item.id)}
                 >
-                  <strong>{item.name}</strong>
-                  <span className="pr-muted" style={{ fontSize: '12px' }}>
-                    {item.note}
-                  </span>
-                  <span style={{ color: 'var(--pr-gold)', fontSize: '13px', fontWeight: 700 }}>
-                    +{formatCurrency(item.pricePaise)}
+                  <IngredientSwatch item={item} />
+                  <span className="pr-option-meta">
+                    <strong>{item.name}</strong>
+                    <span className="pr-muted" style={{ fontSize: '12px' }}>
+                      {item.note}
+                    </span>
+                    <span style={{ color: 'var(--pr-gold)', fontSize: '13px', fontWeight: 700 }}>
+                      +{formatCurrency(item.pricePaise)}
+                    </span>
                   </span>
                 </button>
               ))}
@@ -333,16 +338,22 @@ export function BuildPizzaPage() {
                 <button
                   key={item.id}
                   type="button"
-                  className={`pr-option-tile ${cheeseId === item.id ? 'pr-option-tile--selected' : ''}`}
+                  aria-pressed={cheeseId === item.id}
+                  className={`pr-option-tile pr-option-tile--with-swatch ${
+                    cheeseId === item.id ? 'pr-option-tile--selected' : ''
+                  }`}
                   disabled={!item.available}
                   onClick={() => setCheeseId(item.id)}
                 >
-                  <strong>{item.name}</strong>
-                  <span className="pr-muted" style={{ fontSize: '12px' }}>
-                    {item.note}
-                  </span>
-                  <span style={{ color: 'var(--pr-gold)', fontSize: '13px', fontWeight: 700 }}>
-                    +{formatCurrency(item.pricePaise)}
+                  <IngredientSwatch item={item} />
+                  <span className="pr-option-meta">
+                    <strong>{item.name}</strong>
+                    <span className="pr-muted" style={{ fontSize: '12px' }}>
+                      {item.note}
+                    </span>
+                    <span style={{ color: 'var(--pr-gold)', fontSize: '13px', fontWeight: 700 }}>
+                      +{formatCurrency(item.pricePaise)}
+                    </span>
                   </span>
                 </button>
               ))}
@@ -351,7 +362,7 @@ export function BuildPizzaPage() {
 
           <section className="pr-glass-card" aria-labelledby="step-veggies">
             <h2 id="step-veggies" style={{ fontSize: '19px', marginBottom: '14px' }}>
-              5. Vegetables &amp; Herbs (Up to 6)
+              5. Fresh Vegetables &amp; Herbs (Up to 6)
             </h2>
             <div className="pr-builder-options-grid">
               {PREVIEW_BUILDER_INGREDIENTS.vegetable.map((item) => {
@@ -361,13 +372,18 @@ export function BuildPizzaPage() {
                     key={item.id}
                     type="button"
                     aria-pressed={selected}
-                    className={`pr-option-tile ${selected ? 'pr-option-tile--selected' : ''}`}
+                    className={`pr-option-tile pr-option-tile--with-swatch ${
+                      selected ? 'pr-option-tile--selected' : ''
+                    }`}
                     disabled={!item.available}
                     onClick={() => toggleSelection(item.id, selectedVeggies, setSelectedVeggies)}
                   >
-                    <strong>{item.name}</strong>
-                    <span style={{ color: 'var(--pr-gold)', fontSize: '13px', fontWeight: 700 }}>
-                      +{formatCurrency(item.pricePaise)}
+                    <IngredientSwatch item={item} />
+                    <span className="pr-option-meta">
+                      <strong>{item.name}</strong>
+                      <span style={{ color: 'var(--pr-gold)', fontSize: '13px', fontWeight: 700 }}>
+                        +{formatCurrency(item.pricePaise)}
+                      </span>
                     </span>
                   </button>
                 );
@@ -377,7 +393,7 @@ export function BuildPizzaPage() {
 
           <section className="pr-glass-card" aria-labelledby="step-meats">
             <h2 id="step-meats" style={{ fontSize: '19px', marginBottom: '14px' }}>
-              6. Premium Meats (Optional)
+              6. Savory Meats (Optional)
             </h2>
             <div className="pr-builder-options-grid">
               {PREVIEW_BUILDER_INGREDIENTS.meat.map((item) => {
@@ -387,16 +403,21 @@ export function BuildPizzaPage() {
                     key={item.id}
                     type="button"
                     aria-pressed={selected}
-                    className={`pr-option-tile ${selected ? 'pr-option-tile--selected' : ''}`}
+                    className={`pr-option-tile pr-option-tile--with-swatch ${
+                      selected ? 'pr-option-tile--selected' : ''
+                    }`}
                     disabled={!item.available}
                     onClick={() => toggleSelection(item.id, selectedMeats, setSelectedMeats)}
                   >
-                    <strong>{item.name}</strong>
-                    <span className="pr-muted" style={{ fontSize: '12px' }}>
-                      {item.available ? 'In preview stock' : 'Out of stock'}
-                    </span>
-                    <span style={{ color: 'var(--pr-gold)', fontSize: '13px', fontWeight: 700 }}>
-                      +{formatCurrency(item.pricePaise)}
+                    <IngredientSwatch item={item} />
+                    <span className="pr-option-meta">
+                      <strong>{item.name}</strong>
+                      <span className="pr-muted" style={{ fontSize: '12px' }}>
+                        {item.available ? 'Available' : 'Out of stock'}
+                      </span>
+                      <span style={{ color: 'var(--pr-gold)', fontSize: '13px', fontWeight: 700 }}>
+                        +{formatCurrency(item.pricePaise)}
+                      </span>
                     </span>
                   </button>
                 );

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/useCart';
 import { useToast } from '../context/useToast';
@@ -10,153 +10,229 @@ import {
   VISUAL_ASSETS,
 } from '../data/previewCatalog';
 
+const EMBER_PARTICLES = [
+  { id: 'e1', left: '54%', bottom: '18%', size: 4, delay: '0s', duration: '6.2s' },
+  { id: 'e2', left: '63%', bottom: '10%', size: 3, delay: '1.1s', duration: '7.4s' },
+  { id: 'e3', left: '72%', bottom: '24%', size: 5, delay: '2.4s', duration: '6.8s' },
+  { id: 'e4', left: '81%', bottom: '14%', size: 3, delay: '0.7s', duration: '8.1s' },
+  { id: 'e5', left: '88%', bottom: '26%', size: 4, delay: '3.2s', duration: '7.0s' },
+  { id: 'e6', left: '48%', bottom: '32%', size: 2.5, delay: '1.8s', duration: '8.6s' },
+  { id: 'e7', left: '76%', bottom: '8%', size: 3.5, delay: '4.1s', duration: '6.5s' },
+  { id: 'e8', left: '92%', bottom: '18%', size: 3, delay: '2.9s', duration: '7.8s' },
+];
+
 export function HomePage() {
   const { addItem, openDrawer } = useCart();
   const { pushToast } = useToast();
   const navigate = useNavigate();
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
+  const [pointerShift, setPointerShift] = useState({ x: 0, y: 0 });
+  const [scrollDepth, setScrollDepth] = useState(0);
   const [selectedProduct, setSelectedProduct] = useState(null);
 
   const featuredPizzas = PREVIEW_MENU_ITEMS.filter((item) => item.featured);
   const browseCategories = PREVIEW_CATEGORIES.filter((cat) => cat.id !== 'all');
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const reduced =
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return undefined;
+
+    function onScroll() {
+      const y = Math.min(window.scrollY || 0, 1400);
+      setScrollDepth(y);
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   function handleHeroPointerMove(e) {
     const rect = e.currentTarget.getBoundingClientRect();
     const px = (e.clientX - rect.left) / rect.width - 0.5;
     const py = (e.clientY - rect.top) / rect.height - 0.5;
-    setTilt({ rx: -py * 8, ry: px * 10 });
+    setPointerShift({ x: px * 16, y: py * 12 });
   }
 
-  function handleQuickAdd(item) {
+  function handleQuickAdd(item, selectedSize = null) {
+    const sizeLabel = selectedSize ? selectedSize.label : item.isPizza ? 'Regular (9")' : null;
+    const sizeKey = selectedSize ? selectedSize.id : 'regular';
+    const unitPricePaise = selectedSize
+      ? item.basePricePaise + selectedSize.priceDeltaPaise
+      : item.basePricePaise;
+
     addItem({
-      cartKey: `${item.id}:regular`,
+      cartKey: `${item.id}:${sizeKey}`,
       productId: item.id,
       name: item.name,
       image: item.image,
-      sizeLabel: item.isPizza ? 'Regular (9")' : null,
+      sizeLabel,
       customizationSummary: item.ingredientsSummary,
-      unitPricePaise: item.basePricePaise,
+      unitPricePaise,
       quantity: 1,
       isPreviewItem: true,
     });
     pushToast({
-      title: 'Added to Preview Cart',
-      message: `${item.name} is ready in your order.`,
+      title: 'Added to Cart',
+      message: `${item.name}${sizeLabel ? ` (${sizeLabel})` : ''} is ready in your order.`,
       variant: 'success',
     });
     openDrawer();
   }
 
+  const deconstructedShift = Math.max(-18, Math.min(18, (scrollDepth - 700) * 0.03));
+
   return (
-    <div>
-      {/* A. CINEMATIC 3D HERO */}
-      <section className="pr-hero-wrap" aria-labelledby="hero-heading">
+    <div className="pr-inferno-home">
+      {/* SCENE 01 — FULL-SCREEN SEAMLESS CINEMATIC HERO */}
+      <section
+        className="pr-cinematic-hero"
+        aria-labelledby="hero-heading"
+        onMouseMove={handleHeroPointerMove}
+        onMouseLeave={() => setPointerShift({ x: 0, y: 0 })}
+      >
         <div className="pr-hero-ambient" aria-hidden="true" />
-        <div className="pr-container">
-          <div className="pr-hero-grid">
-            <div>
-              <span className="pr-eyebrow">PIZZA RUSH &bull; FUTURE EDITION</span>
-              <h1 id="hero-heading" className="pr-hero-title">
-                CRAVING SOMETHING <span className="pr-hero-title-accent">EPIC?</span>
-              </h1>
-              <p className="pr-hero-lead">
-                Handcrafted pizzas. Bold flavors. Delivered hot.
-              </p>
 
-              <div className="pr-hero-cta-row">
-                <Link to="/menu" className="pr-btn pr-btn--primary">
-                  Explore Menu
-                </Link>
-                <Link to="/build-pizza" className="pr-btn pr-btn--secondary">
-                  Build Your Pizza
-                </Link>
-              </div>
+        {/* Full-bleed seamless right-side pizza artwork blending into #080808 */}
+        <div
+          className="pr-hero-backdrop-art"
+          aria-hidden="true"
+          style={{
+            transform: `translate3d(${pointerShift.x * -0.45}px, ${pointerShift.y * -0.45}px, 0)`,
+          }}
+        >
+          <img
+            src={VISUAL_ASSETS.heroPizza}
+            alt=""
+            className="pr-hero-backdrop-img"
+            fetchPriority="high"
+          />
+          <div className="pr-hero-backdrop-mask" />
+        </div>
 
-              <div className="pr-hero-pillars" aria-label="Culinary standards">
-                <span>72-Hour Fermented Sourdough</span>
-                <span>Volcanic Stone-Deck Bake</span>
-                <span>Custom 5-Layer Pizza Studio</span>
-              </div>
+        {/* Subtle warm floating embers and flour flecks */}
+        <div className="pr-ember-field" aria-hidden="true">
+          {EMBER_PARTICLES.map((ember) => (
+            <span
+              key={ember.id}
+              className="pr-ember-dot"
+              style={{
+                left: ember.left,
+                bottom: ember.bottom,
+                width: `${ember.size}px`,
+                height: `${ember.size}px`,
+                animationDelay: ember.delay,
+                animationDuration: ember.duration,
+              }}
+            />
+          ))}
+        </div>
+
+        <div className="pr-container pr-cinematic-hero-inner">
+          <div className="pr-hero-copy">
+            <span className="pr-eyebrow">PIZZA RUSH &bull; Hot. Fast. Delivered.</span>
+            <h1 id="hero-heading" className="pr-hero-title">
+              FIRE. <span className="pr-hero-title-accent">FLAVOUR.</span>{' '}
+              <br />
+              RUSH.
+            </h1>
+            <p className="pr-hero-lead">Your perfect pizza is one bite away.</p>
+
+            <div className="pr-hero-cta-row">
+              <Link to="/menu" className="pr-btn pr-btn--primary pr-btn--lg">
+                Order Now
+              </Link>
+              <a href="#signature-pizzas" className="pr-btn pr-btn--secondary pr-btn--lg">
+                Explore Menu
+              </a>
+              <Link to="/build-pizza" className="pr-btn pr-btn--ember-link">
+                Build Your Pizza &rarr;
+              </Link>
             </div>
 
-            <div
-              className="pr-hero-stage"
-              onMouseMove={handleHeroPointerMove}
-              onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
-            >
-              <div
-                className="pr-hero-pizza-frame"
-                style={{
-                  transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-                }}
-              >
-                <img
-                  src={VISUAL_ASSETS.heroPizza}
-                  alt="Floating artisan pepperoni and molten mozzarella pizza with fresh basil under warm oven rim lighting"
-                  className="pr-hero-pizza-img"
-                  fetchPriority="high"
-                />
-                <div className="pr-hero-float-chip">
-                  <div>
-                    <strong>Inferno Cupped Pepperoni</strong>
-                    <span>Stone-baked signature preview</span>
-                  </div>
-                </div>
+            <div className="pr-hero-pillars" aria-label="Kitchen highlights">
+              <span>Hand-Stretched Fresh Dough</span>
+              <span>Bubbling Melted Mozzarella</span>
+              <span>Custom Interactive Pizza Studio</span>
+            </div>
+          </div>
+
+          <div className="pr-hero-visual-spacer" aria-hidden="true">
+            <div className="pr-hero-spotlight-caption">
+              <span className="pr-spotlight-dot" />
+              <div>
+                <strong>Inferno Cupped Pepperoni</strong>
+                <span>Blistered crust &bull; Melted mozzarella &bull; Fresh basil</span>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* B. PIZZA CATEGORIES */}
+      {/* SCENE 02 — EXPLORE OUR MENU (VISUAL FOOD CATEGORIES) */}
       <section className="pr-section" aria-labelledby="categories-heading">
         <div className="pr-container">
           <div className="pr-section-head">
             <div>
               <span className="pr-eyebrow">Browse by Craving</span>
               <h2 id="categories-heading" className="pr-section-title">
-                Curated Categories
+                Explore Our Menu
               </h2>
+              <p className="pr-section-subtitle">
+                From smoky grilled chicken and crisp pepperoni to roasted vegetables and sweet
+                finishes.
+              </p>
             </div>
-            <span className="pr-preview-tag">Preview Catalog</span>
+            <Link to="/menu" className="pr-btn pr-btn--ghost pr-btn--sm">
+              View All Categories &rarr;
+            </Link>
           </div>
 
-          <div className="pr-cat-grid">
+          <div className="pr-visual-cat-grid">
             {browseCategories.map((cat) => (
               <button
                 key={cat.id}
                 type="button"
-                className="pr-cat-card"
+                className="pr-visual-cat-card"
                 onClick={() => navigate(`/menu?category=${cat.id}`)}
               >
-                <span className="pr-cat-card-title">{cat.label}</span>
-                <span className="pr-cat-card-desc">{cat.description}</span>
+                <img
+                  src={cat.image}
+                  alt={cat.label}
+                  className="pr-visual-cat-img"
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div className="pr-visual-cat-overlay" aria-hidden="true" />
+                <div className="pr-visual-cat-content">
+                  <span className="pr-visual-cat-title">{cat.label}</span>
+                  <span className="pr-visual-cat-desc">{cat.description}</span>
+                </div>
               </button>
             ))}
           </div>
         </div>
       </section>
 
-      {/* C. FEATURED PIZZAS */}
+      {/* SCENE 03 — SIGNATURE PIZZAS */}
       <section
-        className="pr-section"
-        style={{ background: 'rgba(25, 25, 29, 0.36)', borderBlock: '1px solid var(--pr-border)' }}
+        id="signature-pizzas"
+        className="pr-section pr-section--band"
         aria-labelledby="featured-heading"
       >
         <div className="pr-container">
           <div className="pr-section-head">
             <div>
-              <span className="pr-eyebrow">From the Stone Deck</span>
+              <span className="pr-eyebrow">Chef&apos;s Selection</span>
               <h2 id="featured-heading" className="pr-section-title">
-                Featured Pizzas
+                Signature Pizzas
               </h2>
               <p className="pr-section-subtitle">
-                Signature recipes showcased with development preview pricing in INR until live
-                catalog APIs launch.
+                Choose your size, inspect every ingredient, and add straight to your order bag.
               </p>
             </div>
             <Link to="/menu" className="pr-btn pr-btn--secondary">
-              View Full Menu
+              Full Menu
             </Link>
           </div>
 
@@ -173,28 +249,49 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* D. BUILD YOUR OWN PIZZA PROMOTION */}
-      <section className="pr-section" aria-labelledby="builder-promo-heading">
+      {/* SCENE 04 — BUILD YOUR MASTERPIECE (DECONSTRUCTED LAYER SHOWCASE) */}
+      <section className="pr-section pr-masterpiece-section" aria-labelledby="builder-promo-heading">
         <div className="pr-container">
-          <div className="pr-split-banner">
-            <div>
-              <span className="pr-eyebrow">Interactive 5-Layer Studio</span>
+          <div className="pr-masterpiece-grid">
+            <div className="pr-masterpiece-copy">
+              <span className="pr-eyebrow">Interactive Pizza Studio</span>
               <h2 id="builder-promo-heading" className="pr-section-title">
-                Engineer Every Single Layer.
+                Build Your <span className="pr-hero-title-accent">Masterpiece.</span>
               </h2>
-              <p className="pr-section-subtitle" style={{ marginBottom: '24px' }}>
-                Choose your size, fermented crust base, slow-simmered sauce, molten cheese blend,
-                fire-roasted vegetables, and bold meats with live visual layer feedback.
+              <p className="pr-section-subtitle" style={{ marginBottom: '26px' }}>
+                Layer every detail from crust to garnish—toggle between assembled and exploded
+                views, scale your pizza size, and watch every topping land live.
               </p>
-              <Link to="/build-pizza" className="pr-btn pr-btn--primary">
-                Create Your Pizza
-              </Link>
+
+              <ul className="pr-masterpiece-layers">
+                <li>
+                  <strong>01 &bull; Crust Base</strong>
+                  <span>Hand-tossed, crispy thin, golden pan, whole wheat, or cheese-stuffed</span>
+                </li>
+                <li>
+                  <strong>02 &bull; Signature Sauce</strong>
+                  <span>Crushed tomato, fiery arrabbiata, smoky BBQ, garlic cream, or basil pesto</span>
+                </li>
+                <li>
+                  <strong>03 &bull; Cheese &amp; Toppings</strong>
+                  <span>Fresh mozzarella, roasted vegetables, fresh herbs, and flame-grilled meats</span>
+                </li>
+              </ul>
+
+              <div className="pr-inline-actions" style={{ marginTop: '28px' }}>
+                <Link to="/build-pizza" className="pr-btn pr-btn--primary pr-btn--lg">
+                  Create Your Pizza
+                </Link>
+              </div>
             </div>
 
-            <div className="pr-split-media">
+            <div className="pr-masterpiece-stage">
+              <div className="pr-masterpiece-glow" aria-hidden="true" />
               <img
                 src={VISUAL_ASSETS.deconstructedPizza}
-                alt="Deconstructed floating 3D pizza showing crust, tomato sauce, melted mozzarella, and toppings in separate layers"
+                alt="Deconstructed floating pizza layers displaying artisan crust, tomato sauce, melted mozzarella, pepperoni, and fresh basil"
+                className="pr-masterpiece-img"
+                style={{ transform: `translate3d(0, ${deconstructedShift}px, 0)` }}
                 loading="lazy"
                 decoding="async"
               />
@@ -203,124 +300,114 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* E. OFFERS & COMBOS (HONEST PREVIEW / EMPTY STATE) */}
-      <section className="pr-section" aria-labelledby="offers-heading">
+      {/* SCENE 05 — FROM OVEN TO DOORSTEP (EDITORIAL CRAFT SECTION) */}
+      <section className="pr-section pr-section--band" aria-labelledby="story-heading">
         <div className="pr-container">
-          <div className="pr-section-head">
-            <div>
-              <span className="pr-eyebrow">Deals &amp; Bundles</span>
-              <h2 id="offers-heading" className="pr-section-title">
-                Offers &amp; Combos
-              </h2>
-            </div>
-            <Link to="/offers" className="pr-btn pr-btn--ghost pr-btn--sm">
-              Offers Status
-            </Link>
-          </div>
-
-          <div className="pr-glass-card pr-empty-state">
-            <span className="pr-preview-tag" style={{ marginBottom: '14px' }}>
-              No Active Live Promotions Yet
-            </span>
-            <h3 style={{ fontSize: '22px', marginBottom: '8px' }}>
-              Verified Offers Activate With Live Ordering
-            </h3>
-            <p className="pr-muted" style={{ maxWidth: '560px', margin: '0 auto 20px' }}>
-              PIZZA RUSH never displays fabricated discounts. Verified seasonal combos and coupon
-              rules will appear here once backend pricing and promotion services are connected.
-            </p>
-            <Link to="/menu" className="pr-btn pr-btn--secondary">
-              Browse Preview Menu
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* F. HOW IT WORKS */}
-      <section
-        className="pr-section"
-        style={{ background: 'rgba(25, 25, 29, 0.36)', borderBlock: '1px solid var(--pr-border)' }}
-        aria-labelledby="how-it-works-heading"
-      >
-        <div className="pr-container">
-          <div className="pr-section-head">
-            <div>
-              <span className="pr-eyebrow">Effortless Flow</span>
-              <h2 id="how-it-works-heading" className="pr-section-title">
-                How It Works
-              </h2>
-            </div>
-          </div>
-
-          <div className="pr-steps-grid">
-            <article className="pr-step-card">
-              <div className="pr-step-num">STEP 01</div>
-              <h3>Choose Your Pizza</h3>
-              <p>Pick a signature stone-baked creation from our curated categories.</p>
-            </article>
-            <article className="pr-step-card">
-              <div className="pr-step-num">STEP 02</div>
-              <h3>Customize Your Order</h3>
-              <p>Tailor size, crust base, sauce, cheese, vegetables, and meats layer by layer.</p>
-            </article>
-            <article className="pr-step-card">
-              <div className="pr-step-num">STEP 03</div>
-              <h3>Checkout</h3>
-              <p>Review server-verified totals and complete protected payment once live.</p>
-            </article>
-            <article className="pr-step-card">
-              <div className="pr-step-num">STEP 04</div>
-              <h3>Follow Your Delivery</h3>
-              <p>Track verified kitchen and delivery milestones from oven to doorstep.</p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      {/* G. BRAND STORY */}
-      <section className="pr-section" aria-labelledby="story-heading">
-        <div className="pr-container">
-          <div className="pr-split-banner" style={{ borderColor: 'var(--pr-border)' }}>
-            <div className="pr-split-media">
-              <img
-                src={VISUAL_ASSETS.brandOven}
-                alt="Freshly baked artisan pizza being lifted on a wooden peel from a glowing stone wood-fired oven"
-                loading="lazy"
-                decoding="async"
-              />
+          <div className="pr-editorial-grid">
+            <div className="pr-editorial-media">
+              <figure className="pr-editorial-photo pr-editorial-photo--primary">
+                <img
+                  src={VISUAL_ASSETS.brandOven}
+                  alt="Freshly baked blistered pizza lifted on a wooden peel from a glowing brick oven"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
+              <figure className="pr-editorial-photo pr-editorial-photo--secondary">
+                <img
+                  src={VISUAL_ASSETS.chefDough}
+                  alt="Chef with flour-dusted hands stretching fresh artisan pizza dough"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
             </div>
 
-            <div>
+            <div className="pr-editorial-copy">
               <span className="pr-eyebrow">Our Craft</span>
               <h2 id="story-heading" className="pr-section-title">
-                High Heat. Slow Fermentation. Zero Shortcuts.
+                From Oven to Doorstep.
               </h2>
-              <p className="pr-section-subtitle" style={{ marginBottom: '16px' }}>
-                PIZZA RUSH brings together blistered 72-hour sourdough crusts, bright crushed
-                tomatoes, rich bubbling mozzarella, and a modern full-stack ordering architecture
-                designed for speed and reliability.
+              <p className="pr-editorial-lead">
+                Every pizza starts with hand-stretched dough, vibrant crushed tomatoes, creamy
+                melted mozzarella, and bold toppings finished in intense radiant heat for a light,
+                blistered crust.
               </p>
-              <Link to="/build-pizza" className="pr-btn pr-btn--secondary">
-                Explore Our Ingredients
-              </Link>
+              <p className="pr-muted" style={{ marginTop: '14px', lineHeight: 1.65 }}>
+                Whether you pick a signature favourite or compose your own custom creation in the
+                studio, PIZZA RUSH is built around fresh ingredients, bold fire-kissed flavour, and
+                a seamless ordering journey.
+              </p>
+
+              <div className="pr-editorial-steps">
+                <div>
+                  <span>01</span>
+                  <strong>Hand-Stretched</strong>
+                </div>
+                <div>
+                  <span>02</span>
+                  <strong>Topped Fresh</strong>
+                </div>
+                <div>
+                  <span>03</span>
+                  <strong>Oven-Blistered</strong>
+                </div>
+              </div>
+
+              <div className="pr-inline-actions" style={{ marginTop: '28px' }}>
+                <Link to="/menu" className="pr-btn pr-btn--secondary">
+                  Explore Signature Menu
+                </Link>
+                <Link to="/track-order" className="pr-btn pr-btn--ghost">
+                  Track an Order
+                </Link>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* H. REVIEWS (HONEST EMPTY STATE — ZERO FABRICATED RATINGS/TESTIMONIALS) */}
-      <section className="pr-section" aria-labelledby="reviews-heading">
+      {/* SCENE 06 — OFFERS & VERIFIED FEEDBACK */}
+      <section className="pr-section" aria-labelledby="offers-heading">
         <div className="pr-container">
-          <div className="pr-glass-card pr-empty-state">
-            <span className="pr-eyebrow">Verified Customer Voices</span>
-            <h2 id="reviews-heading" style={{ fontSize: '26px', marginBottom: '10px' }}>
-              Customer Reviews Coming Soon
-            </h2>
-            <p className="pr-muted" style={{ maxWidth: '560px', margin: '0 auto' }}>
-              Genuine reviews from verified delivered orders will be displayed here once live order
-              fulfillment is enabled. No synthetic testimonials or placeholder star ratings are
-              shown.
-            </p>
+          <div className="pr-dual-promo-grid">
+            <article className="pr-glass-card pr-promo-card">
+              <span className="pr-eyebrow">Deals &amp; Combos</span>
+              <h2 id="offers-heading" style={{ fontSize: '26px', marginBottom: '10px' }}>
+                Seasonal Offers Launching Soon
+              </h2>
+              <p className="pr-muted" style={{ marginBottom: '22px', lineHeight: 1.6 }}>
+                Special combo bundles and verified promotional offers will appear here when live
+                delivery ordering opens. Browse the menu or create a custom pizza anytime.
+              </p>
+              <div className="pr-inline-actions" style={{ marginTop: 0 }}>
+                <Link to="/offers" className="pr-btn pr-btn--secondary pr-btn--sm">
+                  View Offers
+                </Link>
+                <Link to="/build-pizza" className="pr-btn pr-btn--ghost pr-btn--sm">
+                  Custom Studio
+                </Link>
+              </div>
+            </article>
+
+            <article className="pr-glass-card pr-promo-card">
+              <span className="pr-eyebrow">Guest Reviews</span>
+              <h2 style={{ fontSize: '26px', marginBottom: '10px' }}>
+                Verified Customer Reviews Coming Soon
+              </h2>
+              <p className="pr-muted" style={{ marginBottom: '22px', lineHeight: 1.6 }}>
+                Authentic reviews from completed deliveries will be featured right here. We never
+                publish placeholder ratings or synthetic testimonials.
+              </p>
+              <div className="pr-inline-actions" style={{ marginTop: 0 }}>
+                <Link to="/register" className="pr-btn pr-btn--primary pr-btn--sm">
+                  Create Your Account
+                </Link>
+                <Link to="/login" className="pr-btn pr-btn--ghost pr-btn--sm">
+                  Sign In
+                </Link>
+              </div>
+            </article>
           </div>
         </div>
       </section>
@@ -331,8 +418,8 @@ export function HomePage() {
         onAddToCart={(cartItem) => {
           addItem(cartItem);
           pushToast({
-            title: 'Added to Preview Cart',
-            message: `${cartItem.name} added to your cart.`,
+            title: 'Added to Cart',
+            message: `${cartItem.name} added to your order.`,
             variant: 'success',
           });
           openDrawer();

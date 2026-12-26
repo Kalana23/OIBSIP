@@ -27,12 +27,12 @@ PIZZA RUSH is a full-stack MERN pizza delivery web application being built in st
 - **Backend Authentication, Email & Session Suite (`server/`):**
   - OWASP hardened `scrypt` password hashing (`N=32768, r=8, p=3`), password-bound email verification, resend cooldown, forgot/reset password with `credentialVersion` JWT invalidation, Nodemailer Gmail SMTP integration, rotating `HttpOnly` refresh cookies with reuse-triggered family revocation, single-session logout, and logout-all devices
   - Live Atlas + Gmail controlled E2E verified (`25 / 25` scenarios) and backend automated suite (`47 / 47` across 9 suites); normal backend preserves `AUTH_ENABLED=false` and `EMAIL_ENABLED=false` by default
-- **Frontend UI & Authentication (`client/src/` — PIZZA RUSH Future Edition):**
-  - Futuristic dark obsidian/carbon/fire-orange visual system (`Space Grotesk` + `Plus Jakarta Sans`), 6 bespoke local 3D pizza studio images (`client/src/assets/images/`), and responsive desktop/tablet/mobile layouts (`360px+`)
+- **Frontend UI & Authentication (`client/src/` — PIZZA RUSH Cinematic Inferno Edition):**
+  - Ultra-realistic cinematic dark (`#080808` / `#141414` / `#D71920` / `#FF6500` / `#FFF5E6` / `#FFB547`) visual system (`Space Grotesk` + `Plus Jakarta Sans`), original PIZZA RUSH flame-and-slice vector emblem (`BrandLogo.jsx`), 9 local studio culinary images (`client/src/assets/images/`), seamless full-bleed hero, realistic multi-layer interactive pizza builder with **Assembled / Exploded Layers** view, and responsive layouts (`360px–1920px`)
   - Memory-only access JWT client (`services/authClient.js`) with zero `localStorage`/`sessionStorage` persistence, `credentials: 'include'`, `X-CSRF-Protection: 1`, and single-flight in-tab + cross-tab (`navigator.locks` + `BroadcastChannel`) refresh coordination
   - Complete customer & admin routes: `/`, `/menu`, `/build-pizza`, `/offers`, `/track-order`, `/cart`, `/checkout`, `/register`, `/login`, `/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password`, `/account` (`ProtectedRoute`), and `/admin` (`AdminRoute`)
-  - Immediate URL fragment stripping (`#token=...` cleared via `history.replaceState`) on `/verify-email` and `/reset-password`, and context-sensitive `AUTH_DISABLED` disclosure inside auth screens (never cluttering the public homepage)
-  - Automated Vitest + Testing Library suite (`18 / 18`), `oxlint` (`0` warnings/errors), and Vite production build verified
+  - Immediate URL fragment stripping (`#token=...` cleared via `history.replaceState`) on `/verify-email` and `/reset-password`, and concise single-message availability handling inside auth screens
+  - Automated Vitest + Testing Library suite (`18 / 18`), `oxlint` (`0` warnings/errors), Vite production build, and headless Chrome visual + 15-point live browser auth E2E verified (`15 / 15`)
 
 ### Planned for Upcoming Phases (Not Yet Implemented)
 - Pizza catalog, custom pizza builder, cart, order placement, and admin inventory APIs & UI
@@ -108,9 +108,14 @@ Copy `server/.env.example` to `server/.env` (and optionally `client/.env.example
 
 ### Start Development Servers
 ```powershell
-# Backend (http://localhost:5000)
+# Backend with working local authentication (http://localhost:5000)
+# Uses isolated persistent local MongoDB RS + local email capture inbox (GET /api/dev/inbox)
+# Preserves server/.env safely untouched with zero Atlas writes and zero real emails
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
-npm run dev
+npm run dev:auth
+
+# Or normal backend mode (AUTH_ENABLED=false, Atlas readiness check)
+# npm run dev
 
 # Frontend (http://localhost:5173)
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\client
@@ -123,7 +128,7 @@ npm run dev
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
 npm test
 
-# Frontend: lint, isolated Vitest + Testing Library suite (14 tests), production build
+# Frontend: lint, isolated Vitest + Testing Library suite (18 tests), production build
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\client
 npm run lint
 npm test
@@ -157,3 +162,4 @@ npm run build
 - [Step 14C Live Auth & Email QA Report](docs/PHASE_03_Step_14C_Live_Auth_Email_QA_Report.md)
 - [Step 15 Frontend Authentication Report](docs/PHASE_03_Step_15_Frontend_Authentication_Report.md)
 - [PIZZA RUSH Future Edition UI/UX Redesign Report](docs/PIZZA_RUSH_UI_UX_REDESIGN_Report.md)
+- [PIZZA RUSH Cinematic Inferno Upgrade Report](docs/PIZZA_RUSH_CINEMATIC_INFERNO_Upgrade_Report.md)

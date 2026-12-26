@@ -30,8 +30,8 @@ body {
   display: flex;
   flex-direction: column;
   background:
-    radial-gradient(ellipse 80% 50% at 80% -10%, rgba(255, 107, 0, 0.12), transparent 60%),
-    radial-gradient(ellipse 60% 40% at 10% 10%, rgba(225, 29, 46, 0.1), transparent 55%),
+    radial-gradient(ellipse 68% 44% at 84% -6%, rgba(255, 101, 0, 0.11), transparent 62%),
+    radial-gradient(ellipse 52% 36% at 8% 12%, rgba(215, 25, 32, 0.09), transparent 58%),
     var(--pr-obsidian);
 }
 
@@ -42,7 +42,7 @@ h4 {
   font-family: var(--pr-font-display);
   color: var(--pr-cream);
   letter-spacing: -0.025em;
-  line-height: 1.12;
+  line-height: 1.08;
   margin: 0;
 }
 

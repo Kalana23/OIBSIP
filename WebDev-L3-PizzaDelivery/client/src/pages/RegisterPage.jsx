@@ -94,9 +94,9 @@ export function RegisterPage() {
       title="Create Your Account"
       subtitle="Register to build custom pizzas and track orders with verified email security."
       headingId="register-heading"
-      visualImage={VISUAL_ASSETS.heroPizza}
-      visualHeading="Crafted For Pizza Lovers."
-      visualCopy="Every new PIZZA RUSH account uses password-bound email verification and strong scrypt protection."
+      visualImage={VISUAL_ASSETS.chefDough}
+      visualHeading="Crafted Fresh for You."
+      visualCopy="Create your verified PIZZA RUSH account for custom pizzas and protected session access."
     >
       {successMessage && (
         <AlertBanner variant="success" title="Check Your Email">

@@ -55,21 +55,27 @@ export function MenuPage() {
     return list;
   }, [activeCategory, searchQuery, sortBy]);
 
-  function handleQuickAdd(item) {
+  function handleQuickAdd(item, selectedSize = null) {
+    const sizeLabel = selectedSize ? selectedSize.label : item.isPizza ? 'Regular (9")' : null;
+    const sizeKey = selectedSize ? selectedSize.id : 'regular';
+    const unitPricePaise = selectedSize
+      ? item.basePricePaise + selectedSize.priceDeltaPaise
+      : item.basePricePaise;
+
     addItem({
-      cartKey: `${item.id}:regular`,
+      cartKey: `${item.id}:${sizeKey}`,
       productId: item.id,
       name: item.name,
       image: item.image,
-      sizeLabel: item.isPizza ? 'Regular (9")' : null,
+      sizeLabel,
       customizationSummary: item.ingredientsSummary,
-      unitPricePaise: item.basePricePaise,
+      unitPricePaise,
       quantity: 1,
       isPreviewItem: true,
     });
     pushToast({
-      title: 'Added to Preview Cart',
-      message: `${item.name} added to your order.`,
+      title: 'Added to Cart',
+      message: `${item.name}${sizeLabel ? ` (${sizeLabel})` : ''} added to your order.`,
       variant: 'success',
     });
     openDrawer();
@@ -82,12 +88,12 @@ export function MenuPage() {
           <span className="pr-eyebrow">PIZZA RUSH &bull; Menu</span>
           <h1 className="pr-section-title">Signature Pizzas &amp; Pairings</h1>
           <p className="pr-section-subtitle">
-            Browse handcrafted pizzas, sides, drinks, and desserts. Displayed items use isolated
-            development preview fixtures until Phase 04 catalog APIs are connected.
+            Explore handcrafted pizzas, oven-baked sides, chilled drinks, and desserts. Displayed
+            items and INR pricing are shown in menu preview mode.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className="pr-preview-tag">Preview Catalog</span>
+          <span className="pr-preview-tag">Menu Preview</span>
           <Link to="/build-pizza" className="pr-btn pr-btn--primary pr-btn--sm">
             Build Custom Pizza
           </Link>

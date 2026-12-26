@@ -44,26 +44,29 @@ function renderFutureApp(initialEntries = ['/'], fetchImpl = null) {
   );
 }
 
-describe('PIZZA RUSH Future Edition — Customer Storefront, Builder, Cart & Preview Flows', () => {
-  it('renders cinematic homepage without intrusive technical AUTH_DISABLED banner', async () => {
+describe('PIZZA RUSH Cinematic Inferno — Storefront, Realistic Pizza Builder, Cart & Preview Flows', () => {
+  it('renders seamless cinematic homepage with FIRE. FLAVOUR. RUSH. and zero auth warning pollution', async () => {
     renderFutureApp(['/']);
 
     expect(
-      screen.getByRole('heading', { name: /CRAVING SOMETHING EPIC\?/i })
+      screen.getByRole('heading', { name: /FIRE\. FLAVOUR\. RUSH\./i })
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Handcrafted pizzas\. Bold flavors\. Delivered hot\./i)
+      screen.getByText(/Your perfect pizza is one bite away\./i)
     ).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Order Now' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'Explore Menu' })).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Build Your Pizza' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: /Build Your Pizza/i }).length).toBeGreaterThan(0);
 
     // Technical AUTH_DISABLED banner must NOT pollute the public homepage
+    expect(screen.queryByText('Sign-In Temporarily Unavailable')).not.toBeInTheDocument();
     expect(screen.queryByText('Authentication Service Paused')).not.toBeInTheDocument();
+
     // Honest empty states for offers & reviews (zero fabricated ratings/discounts)
-    expect(screen.getByText('Customer Reviews Coming Soon')).toBeInTheDocument();
+    expect(screen.getByText('Verified Customer Reviews Coming Soon')).toBeInTheDocument();
   });
 
-  it('supports menu search, category filtering, quick add to cart, and preview checkout safety', async () => {
+  it('supports menu search, size selection, quick add to cart, and preview checkout safety', async () => {
     const user = userEvent.setup();
     renderFutureApp(['/menu']);
 
@@ -72,11 +75,13 @@ describe('PIZZA RUSH Future Edition — Customer Storefront, Builder, Cart & Pre
     // Filter by search
     await user.type(screen.getByPlaceholderText(/Search pizzas, toppings, or sides/i), 'Inferno');
     expect(screen.getByText('Inferno Cupped Pepperoni')).toBeInTheDocument();
-    expect(screen.queryByText('Smoked Fire-Grilled Chicken')).not.toBeInTheDocument();
+    expect(screen.queryByText('Smoked BBQ Fire Chicken')).not.toBeInTheDocument();
 
-    // Add to preview cart -> drawer opens
+    // Switch size to Medium on product card, then add to cart -> drawer opens
+    await user.click(screen.getByRole('button', { name: 'Medium' }));
     await user.click(screen.getByRole('button', { name: 'Add to Cart' }));
     expect(await screen.findByRole('dialog', { name: /Your Order \(1\)/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/Medium \(12"\)/i).length).toBeGreaterThan(0);
 
     // Navigate to Checkout preview -> real payment button must stay disabled
     await user.click(screen.getByRole('link', { name: 'Proceed to Checkout' }));
@@ -88,12 +93,19 @@ describe('PIZZA RUSH Future Edition — Customer Storefront, Builder, Cart & Pre
     ).toBeDisabled();
   });
 
-  it('builds a custom layered pizza, calculates live INR preview price, and adds to cart', async () => {
+  it('builds a custom realistic layered pizza, toggles exploded view, and adds to cart', async () => {
     const user = userEvent.setup();
     renderFutureApp(['/build-pizza']);
 
     expect(screen.getByRole('heading', { name: 'Build Your Own Pizza' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Crispy Cupped Pepperoni/i }));
+
+    // Toggle between Assembled and Exploded Layers view
+    const explodedBtn = screen.getByRole('button', { name: 'Exploded Layers' });
+    await user.click(explodedBtn);
+    expect(explodedBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Toggle topping and add custom pizza to cart
+    await user.click(screen.getByRole('button', { name: /Flame-Grilled Chicken/i }));
     await user.click(screen.getByRole('button', { name: 'Add Custom Pizza to Cart' }));
 
     expect(await screen.findByRole('dialog', { name: /Your Order \(1\)/i })).toBeInTheDocument();

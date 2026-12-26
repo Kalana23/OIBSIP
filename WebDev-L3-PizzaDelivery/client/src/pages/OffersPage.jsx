@@ -41,8 +41,8 @@ export function OffersPage() {
 
         <div className="pr-split-media">
           <img
-            src={VISUAL_ASSETS.pepperoni}
-            alt="Signature spicy pepperoni pizza on obsidian stone"
+            src={VISUAL_ASSETS.spicyChicken}
+            alt="Signature peri-peri grilled chicken pizza on dark stone"
             loading="lazy"
           />
         </div>

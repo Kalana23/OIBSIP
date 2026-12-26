@@ -20,6 +20,7 @@
     "qa:live-auth:preflight": "node scripts/liveAuthEmailQa.js --preflight",
     "smtp:smoke": "node scripts/smtpSmokeTest.js",
     "dev": "node --watch server.js",
+    "dev:auth": "node scripts/devAuthServer.js",
     "start": "node server.js"
   },
   "keywords": [],

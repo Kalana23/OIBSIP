@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { useCart } from '../context/useCart';
+import { BrandLogo } from './BrandLogo';
 import { CartDrawer } from './CartDrawer';
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -28,14 +29,8 @@ export function Layout() {
     <div className="pr-shell">
       <header className="pr-header">
         <div className="pr-header-inner">
-          <Link to="/" className="pr-brand" onClick={() => setMenuOpen(false)}>
-            <span className="pr-brand-mark" aria-hidden="true">
-              PR
-            </span>
-            <span className="pr-brand-text">
-              <span className="pr-brand-name">PIZZA RUSH</span>
-              <span className="pr-brand-tagline">Hot. Fast. Delivered.</span>
-            </span>
+          <Link to="/" className="pr-brand-link" onClick={() => setMenuOpen(false)}>
+            <BrandLogo size={40} />
           </Link>
 
           <nav className="pr-nav-desktop" aria-label="Primary navigation">
@@ -189,18 +184,12 @@ export function Layout() {
         <div className="pr-container">
           <div className="pr-footer-grid">
             <div>
-              <div className="pr-brand" style={{ marginBottom: '14px' }}>
-                <span className="pr-brand-mark" aria-hidden="true">
-                  PR
-                </span>
-                <span className="pr-brand-text">
-                  <span className="pr-brand-name">PIZZA RUSH</span>
-                  <span className="pr-brand-tagline">Hot. Fast. Delivered.</span>
-                </span>
+              <div style={{ marginBottom: '16px' }}>
+                <BrandLogo size={42} />
               </div>
-              <p className="pr-muted" style={{ fontSize: '14px', maxWidth: '320px' }}>
-                Artisan stone-baked pizzas engineered with bold ingredients, interactive custom
-                layering, and modern account security.
+              <p className="pr-muted" style={{ fontSize: '14px', maxWidth: '330px', lineHeight: 1.6 }}>
+                Handcrafted oven-baked pizzas, bold signature toppings, and interactive custom
+                creation—delivered hot from our kitchen to your table.
               </p>
             </div>
 
@@ -208,7 +197,7 @@ export function Layout() {
               <h3>Explore</h3>
               <ul>
                 <li>
-                  <Link to="/menu">Menu</Link>
+                  <Link to="/menu">Signature Menu</Link>
                 </li>
                 <li>
                   <Link to="/build-pizza">Build Your Pizza</Link>
@@ -232,7 +221,7 @@ export function Layout() {
                   <Link to="/register">Create Account</Link>
                 </li>
                 <li>
-                  <Link to="/account">Customer Dashboard</Link>
+                  <Link to="/account">My Account</Link>
                 </li>
                 <li>
                   <Link to="/forgot-password">Password Recovery</Link>
@@ -241,18 +230,23 @@ export function Layout() {
             </div>
 
             <div>
-              <h3>Platform Status</h3>
+              <h3>Ordering</h3>
               <ul>
-                <li className="pr-muted">Phase 03 Authentication: Implemented</li>
-                <li className="pr-muted">Catalog &amp; Builder: UI Preview Mode</li>
-                <li className="pr-muted">Payments &amp; Dispatch: Upcoming Phase</li>
+                <li>
+                  <Link to="/cart">Shopping Cart</Link>
+                </li>
+                <li>
+                  <Link to="/checkout">Checkout Preview</Link>
+                </li>
+                <li className="pr-muted">Menu preview in INR</li>
+                <li className="pr-muted">Live delivery launching soon</li>
               </ul>
             </div>
           </div>
 
           <div className="pr-footer-bottom">
-            <span>&copy; {CURRENT_YEAR} PIZZA RUSH. All rights reserved.</span>
-            <span>Oasis Infobyte OIBSIP &bull; Level 03 Full-Stack MERN Platform</span>
+            <span>&copy; {CURRENT_YEAR} PIZZA RUSH. Hot. Fast. Delivered.</span>
+            <span>Handcrafted Pizza Experience</span>
           </div>
         </div>
       </footer>

@@ -17,6 +17,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState('');
+  const [formErrorCode, setFormErrorCode] = useState('');
   const [needsVerification, setNeedsVerification] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -33,6 +34,7 @@ export function LoginPage() {
   async function handleSubmit(event) {
     event.preventDefault();
     setFormError('');
+    setFormErrorCode('');
     setNeedsVerification(false);
     clearSessionNotice();
 
@@ -56,6 +58,7 @@ export function LoginPage() {
       navigate(redirectTarget, { replace: true });
     } catch (error) {
       if (error instanceof ApiError) {
+        setFormErrorCode(error.code || '');
         if (error.code === 'EMAIL_NOT_VERIFIED') {
           setNeedsVerification(true);
         }
@@ -70,13 +73,14 @@ export function LoginPage() {
 
   return (
     <AuthSplitShell
-      eyebrow="PIZZA RUSH • Welcome Back"
-      title="Sign In to Your Account"
-      subtitle="Enter your verified email and password to access your account and active sessions."
+      eyebrow="PIZZA RUSH • Account Sign In"
+      title="Welcome Back"
+      subtitle="Sign in with your verified email and password to access your account."
       headingId="login-heading"
-      visualImage={VISUAL_ASSETS.brandOven}
-      visualHeading="Hot From the Stone Deck."
-      visualCopy="Sign in with your verified PIZZA RUSH account to manage devices and prepare for instant ordering."
+      visualImage={VISUAL_ASSETS.cheesePullSlice}
+      visualHeading="Hot. Fast. Delivered."
+      visualCopy="Your verified PIZZA RUSH account keeps sessions protected and ready whenever cravings hit."
+      suppressDisabledBanner={formErrorCode === 'AUTH_DISABLED'}
     >
       {routeNotice && !formError && (
         <AlertBanner variant="info" title="Notice">
