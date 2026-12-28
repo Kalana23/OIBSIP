@@ -5,6 +5,8 @@ const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const mongoose = require('mongoose');
+const dotenv = require('dotenv');
+const nodemailer = require('nodemailer');
 
 // Preserve strict non-automatic DDL globally.
 mongoose.set('autoCreate', false);
@@ -16,9 +18,12 @@ const AuthSessionBase = require('../models/AuthSession');
 const { createApp } = require('../app');
 const { loadAuthConfig } = require('../config/auth');
 const { loadEmailConfig } = require('../config/email');
-const { createEmailService } = require('../services/emailService');
+const { buildSmtpTransportOptions, createEmailService } = require('../services/emailService');
 const { createBoundedEmailDispatcher } = require('../utils/emailDispatcher');
 const { APPROVED_AUTH_SCHEMA_SPEC } = require('./provisionAuthSchema');
+
+const DEFAULT_APPROVED_GMAIL_RECIPIENT = 'jenniferbolling402@gmail.com';
+const DEFAULT_MAX_GMAIL_EMAILS = 1;
 
 const LOCAL_RS_NAME = 'pizzaRushLocalDevRS';
 const LOCAL_DB_NAME = 'pizza_rush_local_dev';
@@ -246,7 +251,80 @@ async function ensureLocalAuthSchema(connection) {
   }
 }
 
-async function startLocalDevAuthServer() {
+function createGuardedRealGmailTransport({
+  emailConfig,
+  approvedRecipient = DEFAULT_APPROVED_GMAIL_RECIPIENT,
+  maxEmails = DEFAULT_MAX_GMAIL_EMAILS,
+}) {
+  const allowedEmail = String(approvedRecipient || '').trim().toLowerCase();
+  if (!allowedEmail || !allowedEmail.includes('@')) {
+    throw new Error('A valid approved recipient email is required for --real-gmail mode.');
+  }
+
+  const parsedLimit = Number(maxEmails);
+  if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 5) {
+    throw new Error('DEV_GMAIL_MAX_EMAILS must be an integer between 1 and 5.');
+  }
+
+  const realTransporter = nodemailer.createTransport(buildSmtpTransportOptions(emailConfig));
+  let emailsSent = 0;
+  let lastDelivery = null;
+
+  return {
+    getStatus() {
+      return {
+        mode: 'real-gmail-smtp',
+        host: emailConfig.smtp.host,
+        port: emailConfig.smtp.port,
+        secure: emailConfig.smtp.secure,
+        tlsRejectUnauthorized: true,
+        sender: emailConfig.from,
+        approvedRecipient: allowedEmail,
+        emailsSent,
+        maxEmails: parsedLimit,
+        remainingQuota: Math.max(0, parsedLimit - emailsSent),
+        lastDelivery,
+      };
+    },
+    async verify() {
+      return realTransporter.verify();
+    },
+    async sendMail(mailOptions) {
+      const target = String((mailOptions && mailOptions.to) || '').trim().toLowerCase();
+      if (target !== allowedEmail) {
+        throw new Error(
+          `Real Gmail dev guardrail blocked recipient "${target}". Only "${allowedEmail}" is approved.`
+        );
+      }
+      if (emailsSent >= parsedLimit) {
+        throw new Error(
+          `Real Gmail dev guardrail reached the approved single-test limit (${parsedLimit} email).`
+        );
+      }
+
+      const info = await realTransporter.sendMail(mailOptions);
+      emailsSent += 1;
+      lastDelivery = {
+        subject: String((mailOptions && mailOptions.subject) || ''),
+        to: allowedEmail,
+        sentAt: new Date().toISOString(),
+        messageId: info && info.messageId ? String(info.messageId) : null,
+        acceptedCount: Array.isArray(info && info.accepted) ? info.accepted.length : 0,
+        rejectedCount: Array.isArray(info && info.rejected) ? info.rejected.length : 0,
+      };
+      console.log(
+        `[DEV-GMAIL] Real SMTP email accepted (${emailsSent}/${parsedLimit}) -> ${allowedEmail} | subject="${lastDelivery.subject}" | messageId=${lastDelivery.messageId || 'n/a'}`
+      );
+      return info;
+    },
+  };
+}
+
+async function startLocalDevAuthServer(options = {}) {
+  const realGmailMode = Boolean(
+    options.realGmail || process.argv.includes('--real-gmail')
+  );
+
   const { rsUri, mongodProcess } = await ensureLocalPersistentReplicaSet();
 
   const connection = await mongoose
@@ -284,19 +362,62 @@ async function startLocalDevAuthServer() {
     throw new Error(`Local dev auth config invalid: ${authConfig.validationError}`);
   }
 
-  const emailConfig = loadEmailConfig({
-    EMAIL_ENABLED: 'false',
-    FRONTEND_URL: 'http://localhost:5173',
-    EMAIL_VERIFICATION_EXPIRES_MINUTES: '60',
-    EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS: '5',
-    PASSWORD_RESET_EXPIRES_MINUTES: '15',
-    PASSWORD_RESET_COOLDOWN_SECONDS: '5',
-  });
+  let emailConfig;
+  let captureTransport = null;
+  let guardedGmailTransport = null;
+  let smtpVerifyLatencyMs = null;
 
-  const captureTransport = createLocalEmailCaptureTransport();
+  if (realGmailMode) {
+    // Read existing SMTP config from server/.env strictly process-locally without modifying .env
+    const envPath = path.resolve(__dirname, '../.env');
+    if (!fs.existsSync(envPath)) {
+      throw new Error('server/.env not found; required for existing Gmail SMTP credentials.');
+    }
+    const parsedEnv = dotenv.parse(fs.readFileSync(envPath, 'utf8'));
+    emailConfig = loadEmailConfig({
+      ...parsedEnv,
+      EMAIL_ENABLED: 'true',
+      EMAIL_TRANSPORT: 'smtp',
+      FRONTEND_URL: 'http://localhost:5173',
+      EMAIL_VERIFICATION_EXPIRES_MINUTES: parsedEnv.EMAIL_VERIFICATION_EXPIRES_MINUTES || '60',
+      EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS:
+        parsedEnv.EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS || '60',
+      PASSWORD_RESET_EXPIRES_MINUTES: parsedEnv.PASSWORD_RESET_EXPIRES_MINUTES || '15',
+      PASSWORD_RESET_COOLDOWN_SECONDS: parsedEnv.PASSWORD_RESET_COOLDOWN_SECONDS || '60',
+    });
+
+    if (!emailConfig.valid) {
+      throw new Error(`Real Gmail SMTP config invalid: ${emailConfig.validationError}`);
+    }
+    if (emailConfig.smtp.host !== 'smtp.gmail.com' || !emailConfig.smtp.secure) {
+      throw new Error('Real Gmail mode requires smtp.gmail.com with secure TLS (port 465).');
+    }
+
+    guardedGmailTransport = createGuardedRealGmailTransport({
+      emailConfig,
+      approvedRecipient:
+        process.env.DEV_GMAIL_ALLOWED_RECIPIENT || DEFAULT_APPROVED_GMAIL_RECIPIENT,
+      maxEmails: Number(process.env.DEV_GMAIL_MAX_EMAILS || DEFAULT_MAX_GMAIL_EMAILS),
+    });
+
+    const verifyStart = Date.now();
+    await guardedGmailTransport.verify();
+    smtpVerifyLatencyMs = Date.now() - verifyStart;
+  } else {
+    emailConfig = loadEmailConfig({
+      EMAIL_ENABLED: 'false',
+      FRONTEND_URL: 'http://localhost:5173',
+      EMAIL_VERIFICATION_EXPIRES_MINUTES: '60',
+      EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS: '5',
+      PASSWORD_RESET_EXPIRES_MINUTES: '15',
+      PASSWORD_RESET_COOLDOWN_SECONDS: '5',
+    });
+    captureTransport = createLocalEmailCaptureTransport();
+  }
+
   const emailService = createEmailService({
     emailConfig,
-    transport: captureTransport,
+    transport: realGmailMode ? guardedGmailTransport : captureTransport,
   });
   const emailDispatcher = createBoundedEmailDispatcher();
 
@@ -334,65 +455,81 @@ async function startLocalDevAuthServer() {
         }
       );
 
-      // Strictly local-dev email capture viewer (never exists in normal server.js)
-      expressApp.get('/api/dev/inbox', (_req, res) => {
-        res.setHeader('Cache-Control', 'no-store');
-        res.status(200).json({
-          success: true,
-          mode: 'local-dev-email-capture',
-          data: { messages: captureTransport.getMessages() },
+      // Guarded real-Gmail status endpoint (sanitized telemetry only, zero tokens/secrets)
+      if (realGmailMode && guardedGmailTransport) {
+        expressApp.get('/api/dev/gmail-status', (_req, res) => {
+          res.setHeader('Cache-Control', 'no-store');
+          res.status(200).json({
+            success: true,
+            data: {
+              ...guardedGmailTransport.getStatus(),
+              smtpVerifiedAtStartup: true,
+              smtpVerifyLatencyMs,
+            },
+          });
         });
-      });
+      }
 
-      expressApp.delete('/api/dev/inbox', (_req, res) => {
-        captureTransport.clearMessages();
-        res.status(200).json({ success: true, message: 'Captured local dev inbox cleared.' });
-      });
+      // Strictly local-dev email capture viewer (disabled in --real-gmail mode & never in server.js)
+      if (!realGmailMode && captureTransport) {
+        expressApp.get('/api/dev/inbox', (_req, res) => {
+          res.setHeader('Cache-Control', 'no-store');
+          res.status(200).json({
+            success: true,
+            mode: 'local-dev-email-capture',
+            data: { messages: captureTransport.getMessages() },
+          });
+        });
 
-      // Human-friendly loopback-only browser mailbox UI for local auth testing
-      expressApp.get('/dev/mailbox', (_req, res) => {
-        res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        expressApp.delete('/api/dev/inbox', (_req, res) => {
+          captureTransport.clearMessages();
+          res.status(200).json({ success: true, message: 'Captured local dev inbox cleared.' });
+        });
 
-        const escapeHtml = (str) =>
-          String(str || '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
+        // Human-friendly loopback-only browser mailbox UI for local auth testing
+        expressApp.get('/dev/mailbox', (_req, res) => {
+          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
 
-        const messages = captureTransport.getMessages();
-        const latestByRecipient = new Set();
+          const escapeHtml = (str) =>
+            String(str || '')
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+              .replace(/'/g, '&#39;');
 
-        const cardsHtml =
-          messages.length === 0
-            ? '<div class="empty">No captured local emails yet. Register or request a password reset on <a href="http://localhost:5173/register">http://localhost:5173/register</a>.</div>'
-            : messages
-                .map((msg) => {
-                  const key = `${String(msg.to || '').toLowerCase()}::${String(msg.subject || '').toLowerCase()}`;
-                  const isLatestForKey = !latestByRecipient.has(key);
-                  latestByRecipient.add(key);
+          const messages = captureTransport.getMessages();
+          const latestByRecipient = new Set();
 
-                  const isVerify = /verify/i.test(msg.subject || '');
-                  const isReset = /reset/i.test(msg.subject || '');
-                  const ctaLabel = isVerify
-                    ? 'Open Verification Link'
-                    : isReset
-                      ? 'Open Password Reset Link'
-                      : 'Open Action Link';
+          const cardsHtml =
+            messages.length === 0
+              ? '<div class="empty">No captured local emails yet. Register or request a password reset on <a href="http://localhost:5173/register">http://localhost:5173/register</a>.</div>'
+              : messages
+                  .map((msg) => {
+                    const key = `${String(msg.to || '').toLowerCase()}::${String(msg.subject || '').toLowerCase()}`;
+                    const isLatestForKey = !latestByRecipient.has(key);
+                    latestByRecipient.add(key);
 
-                  const statusBadge = msg.actionUrl
-                    ? isLatestForKey
-                      ? '<span class="badge badge-latest">Latest Active Link</span>'
-                      : '<span class="badge badge-old">Superseded (Older)</span>'
-                    : '<span class="badge badge-info">Notification</span>';
+                    const isVerify = /verify/i.test(msg.subject || '');
+                    const isReset = /reset/i.test(msg.subject || '');
+                    const ctaLabel = isVerify
+                      ? 'Open Verification Link'
+                      : isReset
+                        ? 'Open Password Reset Link'
+                        : 'Open Action Link';
 
-                  const actionHtml = msg.actionUrl
-                    ? `<a class="btn ${isLatestForKey ? 'btn-primary' : 'btn-muted'}" href="${escapeHtml(msg.actionUrl)}">${ctaLabel} &rarr;</a>`
-                    : '<span class="note">Informational email (no action token).</span>';
+                    const statusBadge = msg.actionUrl
+                      ? isLatestForKey
+                        ? '<span class="badge badge-latest">Latest Active Link</span>'
+                        : '<span class="badge badge-old">Superseded (Older)</span>'
+                      : '<span class="badge badge-info">Notification</span>';
 
-                  return `<article class="card">
+                    const actionHtml = msg.actionUrl
+                      ? `<a class="btn ${isLatestForKey ? 'btn-primary' : 'btn-muted'}" href="${escapeHtml(msg.actionUrl)}">${ctaLabel} &rarr;</a>`
+                      : '<span class="note">Informational email (no action token).</span>';
+
+                    return `<article class="card">
                     <div class="card-top">
                       <div>
                         <div class="subject">${escapeHtml(msg.subject)}</div>
@@ -402,10 +539,10 @@ async function startLocalDevAuthServer() {
                     </div>
                     <div class="card-actions">${actionHtml}</div>
                   </article>`;
-                })
-                .join('');
+                  })
+                  .join('');
 
-        res.status(200).send(`<!doctype html>
+          res.status(200).send(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -452,7 +589,8 @@ async function startLocalDevAuthServer() {
   </main>
 </body>
 </html>`);
-      });
+        });
+      }
 
       // Strictly local-dev helper to promote an already-verified test account to admin for QA
       expressApp.post('/api/dev/promote-test-admin', async (req, res, next) => {
@@ -492,11 +630,17 @@ async function startLocalDevAuthServer() {
 
   console.log('===============================================================');
   console.log('[DEV-AUTH] PIZZA RUSH Local Development Authentication Server');
-  console.log(`[DEV-AUTH] URL:       http://localhost:${LOCAL_HTTP_PORT}`);
+  console.log(`[DEV-AUTH] URL:       http://localhost:${LOCAL_HTTP_PORT} (loopback 127.0.0.1 only)`);
   console.log(`[DEV-AUTH] Database:  127.0.0.1:${LOCAL_MONGO_PORT}/${LOCAL_DB_NAME} (persistent local RS)`);
   console.log('[DEV-AUTH] Atlas:     NOT CONNECTED (zero live Atlas writes)');
-  console.log(`[DEV-AUTH] Mailbox:   http://localhost:${LOCAL_HTTP_PORT}/dev/mailbox (JSON: /api/dev/inbox)`);
-  console.log('[DEV-AUTH] Safety:    server/.env untouched (AUTH_ENABLED=false preserved)');
+  if (realGmailMode && guardedGmailTransport) {
+    const st = guardedGmailTransport.getStatus();
+    console.log(`[DEV-AUTH] Email:     REAL GMAIL SMTP (${st.host}:${st.port}, TLS verified in ${smtpVerifyLatencyMs}ms)`);
+    console.log(`[DEV-AUTH] Guardrail: Recipient=${st.approvedRecipient} | MaxEmails=${st.maxEmails}`);
+  } else {
+    console.log(`[DEV-AUTH] Mailbox:   http://localhost:${LOCAL_HTTP_PORT}/dev/mailbox (JSON: /api/dev/inbox)`);
+  }
+  console.log('[DEV-AUTH] Safety:    server/.env untouched (AUTH_ENABLED=false, EMAIL_ENABLED=false preserved)');
   console.log('===============================================================');
 
   let shuttingDown = false;

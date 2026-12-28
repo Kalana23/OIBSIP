@@ -21,6 +21,7 @@
     "smtp:smoke": "node scripts/smtpSmokeTest.js",
     "dev": "node --watch server.js",
     "dev:auth": "node scripts/devAuthServer.js",
+    "dev:auth:gmail": "node scripts/devAuthServer.js --real-gmail",
     "start": "node server.js"
   },
   "keywords": [],
