@@ -336,6 +336,7 @@ async function startLocalDevAuthServer() {
 
       // Strictly local-dev email capture viewer (never exists in normal server.js)
       expressApp.get('/api/dev/inbox', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
         res.status(200).json({
           success: true,
           mode: 'local-dev-email-capture',
@@ -346,6 +347,111 @@ async function startLocalDevAuthServer() {
       expressApp.delete('/api/dev/inbox', (_req, res) => {
         captureTransport.clearMessages();
         res.status(200).json({ success: true, message: 'Captured local dev inbox cleared.' });
+      });
+
+      // Human-friendly loopback-only browser mailbox UI for local auth testing
+      expressApp.get('/dev/mailbox', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+
+        const escapeHtml = (str) =>
+          String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+
+        const messages = captureTransport.getMessages();
+        const latestByRecipient = new Set();
+
+        const cardsHtml =
+          messages.length === 0
+            ? '<div class="empty">No captured local emails yet. Register or request a password reset on <a href="http://localhost:5173/register">http://localhost:5173/register</a>.</div>'
+            : messages
+                .map((msg) => {
+                  const key = `${String(msg.to || '').toLowerCase()}::${String(msg.subject || '').toLowerCase()}`;
+                  const isLatestForKey = !latestByRecipient.has(key);
+                  latestByRecipient.add(key);
+
+                  const isVerify = /verify/i.test(msg.subject || '');
+                  const isReset = /reset/i.test(msg.subject || '');
+                  const ctaLabel = isVerify
+                    ? 'Open Verification Link'
+                    : isReset
+                      ? 'Open Password Reset Link'
+                      : 'Open Action Link';
+
+                  const statusBadge = msg.actionUrl
+                    ? isLatestForKey
+                      ? '<span class="badge badge-latest">Latest Active Link</span>'
+                      : '<span class="badge badge-old">Superseded (Older)</span>'
+                    : '<span class="badge badge-info">Notification</span>';
+
+                  const actionHtml = msg.actionUrl
+                    ? `<a class="btn ${isLatestForKey ? 'btn-primary' : 'btn-muted'}" href="${escapeHtml(msg.actionUrl)}">${ctaLabel} &rarr;</a>`
+                    : '<span class="note">Informational email (no action token).</span>';
+
+                  return `<article class="card">
+                    <div class="card-top">
+                      <div>
+                        <div class="subject">${escapeHtml(msg.subject)}</div>
+                        <div class="meta">To: <strong>${escapeHtml(msg.to)}</strong> &bull; ${escapeHtml(msg.createdAt)}</div>
+                      </div>
+                      ${statusBadge}
+                    </div>
+                    <div class="card-actions">${actionHtml}</div>
+                  </article>`;
+                })
+                .join('');
+
+        res.status(200).send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PIZZA RUSH — Local Development Mailbox</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: #080808; color: #fff5e6; line-height: 1.5; }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 36px 20px 64px; }
+    .eyebrow { color: #ff6500; font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 6px 0 10px; font-size: 28px; }
+    .sub { color: #b0a89f; font-size: 14px; margin-bottom: 24px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
+    .card { background: #141414; border: 1px solid rgba(255,245,230,0.12); border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .subject { font-size: 17px; font-weight: 700; color: #fff5e6; }
+    .meta { font-size: 13px; color: #b0a89f; margin-top: 4px; }
+    .card-actions { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,245,230,0.08); }
+    .btn { display: inline-block; padding: 9px 18px; border-radius: 999px; text-decoration: none; font-weight: 700; font-size: 13px; }
+    .btn-primary { background: linear-gradient(135deg,#d71920,#ff6500); color: #fff; }
+    .btn-muted { background: #222; color: #b0a89f; border: 1px solid rgba(255,245,230,0.16); }
+    .btn-ghost { background: transparent; color: #ffb547; border: 1px solid rgba(255,181,71,0.35); }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+    .badge-latest { background: rgba(34,197,94,0.15); color: #6ee7b7; border: 1px solid rgba(34,197,94,0.4); }
+    .badge-old { background: rgba(255,181,71,0.12); color: #ffb547; border: 1px solid rgba(255,181,71,0.35); }
+    .badge-info { background: rgba(59,130,246,0.14); color: #93c5fd; border: 1px solid rgba(59,130,246,0.35); }
+    .note { font-size: 13px; color: #b0a89f; }
+    .empty { padding: 28px; text-align: center; background: #141414; border: 1px dashed rgba(255,245,230,0.2); border-radius: 14px; color: #b0a89f; }
+    a { color: #ffb547; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="eyebrow">PIZZA RUSH &bull; Local Dev Mode (Zero Real Emails Sent)</div>
+    <h1>Local Email Verification Mailbox</h1>
+    <p class="sub">Emails triggered in <code>npm run dev:auth</code> mode are safely captured here instead of being sent via Gmail SMTP. Click the <strong>Latest Active Link</strong> for your account to open the verification or password-reset screen on <code>http://localhost:5173</code>.</p>
+    <div class="bar">
+      <a class="btn btn-ghost" href="/dev/mailbox">Refresh Mailbox</a>
+      <a class="btn btn-muted" href="http://localhost:5173/register">Register</a>
+      <a class="btn btn-muted" href="http://localhost:5173/login">Sign In</a>
+      <a class="btn btn-muted" href="http://localhost:5173/">Customer Website</a>
+    </div>
+    ${cardsHtml}
+  </main>
+</body>
+</html>`);
       });
 
       // Strictly local-dev helper to promote an already-verified test account to admin for QA
@@ -389,7 +495,7 @@ async function startLocalDevAuthServer() {
   console.log(`[DEV-AUTH] URL:       http://localhost:${LOCAL_HTTP_PORT}`);
   console.log(`[DEV-AUTH] Database:  127.0.0.1:${LOCAL_MONGO_PORT}/${LOCAL_DB_NAME} (persistent local RS)`);
   console.log('[DEV-AUTH] Atlas:     NOT CONNECTED (zero live Atlas writes)');
-  console.log('[DEV-AUTH] Email:     Local capture inbox -> GET /api/dev/inbox (zero real emails)');
+  console.log(`[DEV-AUTH] Mailbox:   http://localhost:${LOCAL_HTTP_PORT}/dev/mailbox (JSON: /api/dev/inbox)`);
   console.log('[DEV-AUTH] Safety:    server/.env untouched (AUTH_ENABLED=false preserved)');
   console.log('===============================================================');
 
