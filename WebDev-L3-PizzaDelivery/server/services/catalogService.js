@@ -32,6 +32,11 @@ const BUILDER_LIMITS = Object.freeze({
   meat: Object.freeze({ min: 0, max: 4 }),
 });
 
+const QUOTE_LIMITS = Object.freeze({
+  minQuantity: 1,
+  maxQuantity: 20,
+});
+
 const PUBLIC_PIZZA_PROJECTION =
   '_id slug name description image itemKind category tags heatLevel featured recipe basePrice currency sizeOptions isActive';
 
@@ -319,6 +324,7 @@ function createCatalogService({ PizzaModel, IngredientModel }) {
       })),
       sortOptions: CATALOG_SORT_OPTIONS,
       builderLimits: BUILDER_LIMITS,
+      quoteLimits: QUOTE_LIMITS,
       availabilityPolicy: {
         estimateOnly: true,
         rounding: ROUNDING_POLICY,
@@ -341,5 +347,6 @@ function createCatalogService({ PizzaModel, IngredientModel }) {
 module.exports = {
   CATEGORY_METADATA,
   BUILDER_LIMITS,
+  QUOTE_LIMITS,
   createCatalogService,
 };

@@ -20,6 +20,9 @@ const { createAuthRouter } = require('./routes/authRoutes');
 const { createCatalogService } = require('./services/catalogService');
 const { createCatalogController } = require('./controllers/catalogController');
 const { createCatalogRouter } = require('./routes/catalogRoutes');
+const { createBuilderService } = require('./services/builderService');
+const { createBuilderController } = require('./controllers/builderController');
+const { createBuilderRouter } = require('./routes/builderRoutes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173'];
@@ -144,7 +147,17 @@ function createApp(options = {}) {
     catalogReadLimiter: rateLimiters.catalogReadLimiter,
   });
 
+  const builderService = createBuilderService({
+    IngredientModel,
+  });
+  const builderController = createBuilderController({ builderService });
+  const builderRouter = createBuilderRouter({
+    builderController,
+    builderQuoteLimiter: rateLimiters.builderQuoteLimiter,
+  });
+
   app.use('/api/auth', authRouter);
+  app.use('/api/builder', builderRouter);
   app.use('/api', catalogRouter);
 
   if (typeof options.mountExtraRoutes === 'function') {

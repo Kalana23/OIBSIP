@@ -35,6 +35,8 @@ function createAuthRateLimiters(overrides = {}) {
   const logoutMax = overrides.logoutMax || 30;
   const catalogReadWindowMs = overrides.catalogReadWindowMs || 15 * 60 * 1000;
   const catalogReadMax = overrides.catalogReadMax || 180;
+  const builderQuoteWindowMs = overrides.builderQuoteWindowMs || 60 * 1000;
+  const builderQuoteMax = overrides.builderQuoteMax || 60;
 
   return {
     registerLimiter: createJsonRateLimiter({
@@ -81,6 +83,11 @@ function createAuthRateLimiters(overrides = {}) {
       windowMs: catalogReadWindowMs,
       max: catalogReadMax,
       message: 'Too many catalog requests. Please try again shortly.',
+    }),
+    builderQuoteLimiter: createJsonRateLimiter({
+      windowMs: builderQuoteWindowMs,
+      max: builderQuoteMax,
+      message: 'Too many custom pizza quote requests. Please pause briefly and try again.',
     }),
   };
 }
