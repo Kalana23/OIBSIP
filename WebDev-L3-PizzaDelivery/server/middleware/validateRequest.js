@@ -38,9 +38,9 @@ function rejectNoSqlInjection(req, _res, next) {
   return next();
 }
 
-function formatZodIssues(issues) {
+function formatZodIssues(issues, fallbackField = 'body') {
   return issues.map((issue) => ({
-    field: issue.path && issue.path.length > 0 ? issue.path.join('.') : 'body',
+    field: issue.path && issue.path.length > 0 ? issue.path.join('.') : fallbackField,
     message:
       issue.code === 'unrecognized_keys'
         ? `Unexpected field(s): ${(issue.keys || []).join(', ')}.`
@@ -63,7 +63,7 @@ function validateBody(schema) {
       return next(
         new AppError(400, 'Validation failed.', {
           code: 'VALIDATION_ERROR',
-          details: formatZodIssues(result.error.issues),
+          details: formatZodIssues(result.error.issues, 'body'),
         })
       );
     }
@@ -73,8 +73,46 @@ function validateBody(schema) {
   };
 }
 
+function validateQuery(schema) {
+  return (req, _res, next) => {
+    const queryObj = req.query && typeof req.query === 'object' ? req.query : {};
+    const result = schema.safeParse(queryObj);
+    if (!result.success) {
+      return next(
+        new AppError(400, 'Invalid query parameters.', {
+          code: 'VALIDATION_ERROR',
+          details: formatZodIssues(result.error.issues, 'query'),
+        })
+      );
+    }
+
+    req.validatedQuery = result.data;
+    return next();
+  };
+}
+
+function validateParams(schema) {
+  return (req, _res, next) => {
+    const paramsObj = req.params && typeof req.params === 'object' ? req.params : {};
+    const result = schema.safeParse(paramsObj);
+    if (!result.success) {
+      return next(
+        new AppError(400, 'Invalid route parameters.', {
+          code: 'VALIDATION_ERROR',
+          details: formatZodIssues(result.error.issues, 'params'),
+        })
+      );
+    }
+
+    req.validatedParams = result.data;
+    return next();
+  };
+}
+
 module.exports = {
   rejectNoSqlInjection,
   validateBody,
+  validateQuery,
+  validateParams,
   containsUnsafeMongoKeys,
 };

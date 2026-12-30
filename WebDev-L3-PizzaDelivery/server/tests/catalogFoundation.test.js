@@ -359,7 +359,7 @@ test('STEP 16 Safety Guards — CLI flags, invalid target rejection, and dataset
 });
 
 test('STEP 16 Isolated Replica Set — index provisioning dry-run/apply/conflict, seed dry-run, apply, and idempotency', async () => {
-  const rs = await startIsolatedReplicaSet({ testName: 'step16-catalog-foundation' });
+  const rs = await startIsolatedReplicaSet({});
 
   try {
     const uri = buildLocalRsUri(rs);

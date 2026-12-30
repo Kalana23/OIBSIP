@@ -15,6 +15,8 @@ mongoose.set('autoIndex', false);
 const UserBase = require('../models/User');
 const AuthTokenBase = require('../models/AuthToken');
 const AuthSessionBase = require('../models/AuthSession');
+const PizzaBase = require('../models/Pizza');
+const IngredientBase = require('../models/Ingredient');
 const { createApp } = require('../app');
 const { loadAuthConfig } = require('../config/auth');
 const { loadEmailConfig } = require('../config/email');
@@ -341,6 +343,8 @@ async function startLocalDevAuthServer(options = {}) {
   const UserModel = connection.model('User', UserBase.schema);
   const AuthTokenModel = connection.model('AuthToken', AuthTokenBase.schema);
   const AuthSessionModel = connection.model('AuthSession', AuthSessionBase.schema);
+  const PizzaModel = connection.model('Pizza', PizzaBase.schema);
+  const IngredientModel = connection.model('Ingredient', IngredientBase.schema);
 
   const jwtSecret = getOrCreateLocalJwtSecret();
   const authConfig = loadAuthConfig({
@@ -428,6 +432,8 @@ async function startLocalDevAuthServer(options = {}) {
       User: UserModel,
       AuthToken: AuthTokenModel,
       AuthSession: AuthSessionModel,
+      Pizza: PizzaModel,
+      Ingredient: IngredientModel,
     },
     emailService,
     emailDispatcher,

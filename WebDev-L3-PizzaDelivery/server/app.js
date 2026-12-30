@@ -6,6 +6,8 @@ const { loadEmailConfig } = require('./config/email');
 const UserDefaultModel = require('./models/User');
 const AuthTokenDefaultModel = require('./models/AuthToken');
 const AuthSessionDefaultModel = require('./models/AuthSession');
+const PizzaDefaultModel = require('./models/Pizza');
+const IngredientDefaultModel = require('./models/Ingredient');
 const { createEmailService } = require('./services/emailService');
 const { createBoundedEmailDispatcher } = require('./utils/emailDispatcher');
 const { createAuthService } = require('./services/authService');
@@ -15,6 +17,9 @@ const { createAuthRateLimiters } = require('./middleware/rateLimiter');
 const { createCsrfProtection } = require('./middleware/csrfProtection');
 const { rejectNoSqlInjection } = require('./middleware/validateRequest');
 const { createAuthRouter } = require('./routes/authRoutes');
+const { createCatalogService } = require('./services/catalogService');
+const { createCatalogController } = require('./controllers/catalogController');
+const { createCatalogRouter } = require('./routes/catalogRoutes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173'];
@@ -27,6 +32,8 @@ function createApp(options = {}) {
   const AuthTokenModel = (options.models && options.models.AuthToken) || AuthTokenDefaultModel;
   const AuthSessionModel =
     (options.models && options.models.AuthSession) || AuthSessionDefaultModel;
+  const PizzaModel = (options.models && options.models.Pizza) || PizzaDefaultModel;
+  const IngredientModel = (options.models && options.models.Ingredient) || IngredientDefaultModel;
   const pingDb = options.pingDb || pingDatabase;
   const allowedOrigins =
     (authConfig && Array.isArray(authConfig.corsAllowedOrigins) && authConfig.corsAllowedOrigins.length > 0
@@ -127,7 +134,18 @@ function createApp(options = {}) {
     csrfProtection,
   });
 
+  const catalogService = createCatalogService({
+    PizzaModel,
+    IngredientModel,
+  });
+  const catalogController = createCatalogController({ catalogService });
+  const catalogRouter = createCatalogRouter({
+    catalogController,
+    catalogReadLimiter: rateLimiters.catalogReadLimiter,
+  });
+
   app.use('/api/auth', authRouter);
+  app.use('/api', catalogRouter);
 
   if (typeof options.mountExtraRoutes === 'function') {
     options.mountExtraRoutes(app, { authMiddleware });

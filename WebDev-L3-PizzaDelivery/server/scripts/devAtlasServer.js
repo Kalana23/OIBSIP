@@ -13,6 +13,8 @@ mongoose.set('autoIndex', false);
 const UserBase = require('../models/User');
 const AuthTokenBase = require('../models/AuthToken');
 const AuthSessionBase = require('../models/AuthSession');
+const PizzaBase = require('../models/Pizza');
+const IngredientBase = require('../models/Ingredient');
 const { createApp } = require('../app');
 const { ensureSrvDnsResolvers } = require('../config/db');
 const { loadAuthConfig } = require('../config/auth');
@@ -477,6 +479,8 @@ async function startDedicatedAtlasServer(options = {}) {
   const UserModel = connection.model('User', UserBase.schema);
   const AuthTokenModel = connection.model('AuthToken', AuthTokenBase.schema);
   const AuthSessionModel = connection.model('AuthSession', AuthSessionBase.schema);
+  const PizzaModel = connection.model('Pizza', PizzaBase.schema);
+  const IngredientModel = connection.model('Ingredient', IngredientBase.schema);
 
   const emailService = createEmailService({
     emailConfig,
@@ -491,6 +495,8 @@ async function startDedicatedAtlasServer(options = {}) {
       User: UserModel,
       AuthToken: AuthTokenModel,
       AuthSession: AuthSessionModel,
+      Pizza: PizzaModel,
+      Ingredient: IngredientModel,
     },
     emailService,
     emailDispatcher,

@@ -33,6 +33,8 @@ function createAuthRateLimiters(overrides = {}) {
   const refreshMax = overrides.refreshMax || 30;
   const logoutWindowMs = overrides.logoutWindowMs || 15 * 60 * 1000;
   const logoutMax = overrides.logoutMax || 30;
+  const catalogReadWindowMs = overrides.catalogReadWindowMs || 15 * 60 * 1000;
+  const catalogReadMax = overrides.catalogReadMax || 180;
 
   return {
     registerLimiter: createJsonRateLimiter({
@@ -74,6 +76,11 @@ function createAuthRateLimiters(overrides = {}) {
       windowMs: logoutWindowMs,
       max: logoutMax,
       message: 'Too many logout requests. Please try again later.',
+    }),
+    catalogReadLimiter: createJsonRateLimiter({
+      windowMs: catalogReadWindowMs,
+      max: catalogReadMax,
+      message: 'Too many catalog requests. Please try again shortly.',
     }),
   };
 }
