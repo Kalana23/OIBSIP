@@ -67,15 +67,20 @@ function createApp(options = {}) {
     const pingResult = await pingDb();
 
     if (pingResult.ok) {
+      const databaseInfo = {
+        status: pingResult.status,
+        ping: 'ok',
+        latencyMs: pingResult.latencyMs,
+      };
+      if (pingResult.databaseName) databaseInfo.name = pingResult.databaseName;
+      if (pingResult.mode) databaseInfo.mode = pingResult.mode;
+      if (pingResult.clusterHost) databaseInfo.clusterHost = pingResult.clusterHost;
+
       return res.status(200).json({
         success: true,
         status: 'READY',
         service: 'PIZZA RUSH API',
-        database: {
-          status: pingResult.status,
-          ping: 'ok',
-          latencyMs: pingResult.latencyMs,
-        },
+        database: databaseInfo,
         timestamp: new Date().toISOString(),
       });
     }

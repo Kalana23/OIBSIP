@@ -108,23 +108,32 @@ Copy `server/.env.example` to `server/.env` (and optionally `client/.env.example
 
 ### Start Development Servers
 ```powershell
-# Backend with working local authentication (http://localhost:5000)
-# Uses isolated persistent local MongoDB RS + local email capture inbox (GET /api/dev/inbox)
-# Preserves server/.env safely untouched with zero Atlas writes and zero real emails
+# Option 1 — Dedicated Atlas Cloud Mode, Email Disabled (pizzarushcluster.9hsb7kf.mongodb.net/pizza_rush)
+# Reads Git-ignored server/.env.atlas, fails closed with zero silent local fallback, real SMTP disabled
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
-npm run dev:auth
+npm run dev:atlas
 
-# Or normal backend mode (AUTH_ENABLED=false, Atlas readiness check)
+# Option 2 — Dedicated Atlas Cloud + Gmail SMTP Mode (explicit opt-in; strict TLS verify at startup)
+# Non-delivery verify-only: npm run dev:atlas:gmail:verify
+# Live server:              npm run dev:atlas:gmail
+
+# Option 3 — Local Development Mode (isolated persistent local MongoDB RS + /dev/mailbox capture)
+# npm run dev:auth
+
+# Option 4 — Local Development + Guarded Gmail Mode
+# npm run dev:auth:gmail
+
+# Or normal fail-closed backend mode (AUTH_ENABLED=false in server/.env)
 # npm run dev
 
-# Frontend (http://localhost:5173)
+# Frontend (http://localhost:5173, loopback only)
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\client
-npm run dev
+npm run dev -- --host localhost
 ```
 
 ### Automated Test Commands
 ```powershell
-# Backend: all 9 offline & isolated local replica-set suites (47 test blocks)
+# Backend: all 10 offline & isolated local replica-set suites (50 test blocks)
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
 npm test
 
