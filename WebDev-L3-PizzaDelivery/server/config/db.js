@@ -216,4 +216,5 @@ module.exports = {
   getDatabaseStatus,
   pingDatabase,
   checkTransactionSupport,
+  ensureSrvDnsResolvers,
 };

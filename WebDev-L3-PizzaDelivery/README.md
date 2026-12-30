@@ -15,7 +15,7 @@ PIZZA RUSH is a full-stack MERN pizza delivery web application being built in st
 
 ---
 
-## Current Development Status (Phase 02 Complete & Phase 03 Authentication Complete)
+## Current Development Status (Phase 02 Complete & Phase 03 Signed Off)
 
 ### Implemented & Verified
 - **Express Backend Server (`server/server.js`, `server/app.js`):**
@@ -24,9 +24,9 @@ PIZZA RUSH is a full-stack MERN pizza delivery web application being built in st
 - **Database Layer & Models (`server/config/db.js`, `server/models/`):**
   - 9 Mongoose models: `User`, `AuthToken`, `AuthSession`, `Ingredient`, `Pizza`, `Order`, `Payment`, `StockMovement`, `Reservation`
   - Safe additive Atlas schema provisioning (`server/scripts/provisionAuthSchema.js`) verified with 3 authentication collections and 14 indexes on `pizza_rush`
-- **Backend Authentication, Email & Session Suite (`server/`):**
-  - OWASP hardened `scrypt` password hashing (`N=32768, r=8, p=3`), password-bound email verification, resend cooldown, forgot/reset password with `credentialVersion` JWT invalidation, Nodemailer Gmail SMTP integration, rotating `HttpOnly` refresh cookies with reuse-triggered family revocation, single-session logout, and logout-all devices
-  - Live Atlas + Gmail controlled E2E verified (`25 / 25` scenarios) and backend automated suite (`47 / 47` across 9 suites); normal backend preserves `AUTH_ENABLED=false` and `EMAIL_ENABLED=false` by default
+- **Backend Authentication, Email & Session Suite (`server/` — Phase 03 Signed Off):**
+  - OWASP hardened `scrypt` password hashing (`N=32768, r=8, p=3`), password-bound email verification, resend cooldown, forgot/reset password with `credentialVersion` JWT invalidation, Nodemailer Gmail SMTP integration (`smtp.gmail.com:465`, strict TLSv1.2+), rotating `HttpOnly` refresh cookies with reuse-triggered family revocation, single-session logout, and logout-all devices
+  - Live Atlas + Gmail controlled E2E verified (`25 / 25`), live browser real-Gmail verification + dashboard sign-in verified (`npm run dev:auth:gmail` with recipient lock & single-email guardrail), and backend automated suite (`47 / 47` across 9 suites); normal `server/.env` preserves `AUTH_ENABLED=false` and `EMAIL_ENABLED=false` by default
 - **Frontend UI & Authentication (`client/src/` — PIZZA RUSH Cinematic Inferno Edition):**
   - Ultra-realistic cinematic dark (`#080808` / `#141414` / `#D71920` / `#FF6500` / `#FFF5E6` / `#FFB547`) visual system (`Space Grotesk` + `Plus Jakarta Sans`), original PIZZA RUSH flame-and-slice vector emblem (`BrandLogo.jsx`), 9 local studio culinary images (`client/src/assets/images/`), seamless full-bleed hero, realistic multi-layer interactive pizza builder with **Assembled / Exploded Layers** view, and responsive layouts (`360px–1920px`)
   - Memory-only access JWT client (`services/authClient.js`) with zero `localStorage`/`sessionStorage` persistence, `credentials: 'include'`, `X-CSRF-Protection: 1`, and single-flight in-tab + cross-tab (`navigator.locks` + `BroadcastChannel`) refresh coordination
@@ -163,3 +163,8 @@ npm run build
 - [Step 15 Frontend Authentication Report](docs/PHASE_03_Step_15_Frontend_Authentication_Report.md)
 - [PIZZA RUSH Future Edition UI/UX Redesign Report](docs/PIZZA_RUSH_UI_UX_REDESIGN_Report.md)
 - [PIZZA RUSH Cinematic Inferno Upgrade Report](docs/PIZZA_RUSH_CINEMATIC_INFERNO_Upgrade_Report.md)
+- [Phase 03 Final Authentication Sign-Off Report](docs/PHASE_03_Final_Authentication_SignOff_Report.md)
+- [Dedicated MongoDB Atlas Project Setup Report](docs/PIZZA_RUSH_DEDICATED_ATLAS_SETUP_Report.md)
+
+### Phase 04 — Real Pizza Catalog, Inventory & Custom Builder (Planned)
+- [Phase 04 Implementation Plan (Awaiting Approval)](docs/PHASE_04_Catalog_Inventory_Builder_Implementation_Plan.md)
