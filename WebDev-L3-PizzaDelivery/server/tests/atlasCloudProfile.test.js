@@ -7,6 +7,7 @@ const {
   parseCliFlags,
   validateAtlasUri,
   loadCloudGmailEmailConfig,
+  createGuardedAtlasGmailTransport,
 } = require('../scripts/devAtlasServer');
 const { loadEmailConfig } = require('../config/email');
 const { createEmailService } = require('../services/emailService');
@@ -186,4 +187,40 @@ test('Dedicated Atlas email templates & disabled-mode fail-closed behavior (zero
   assert.ok(captured[0].html.includes('PIZZA RUSH'));
   assert.ok(captured[1].text.includes(`${EXPECTED_FRONTEND_URL}/reset-password#token=${syntheticToken}`));
   assert.ok(captured[1].html.includes('PIZZA RUSH'));
+
+  // 3. Guarded transport enforces exact recipient allowlist & 2-email QA cap
+  let sentCalls = 0;
+  const guarded = createGuardedAtlasGmailTransport({
+    transporter: {
+      async verify() {
+        return true;
+      },
+      async sendMail(opts) {
+        sentCalls += 1;
+        return { messageId: `<mock-${sentCalls}@local>`, accepted: [opts.to], rejected: [] };
+      },
+    },
+    emailConfig: enabledCfg,
+    allowedRecipient: 'pizzarush.notifications+atlasqa@gmail.com',
+    maxEmails: 2,
+  });
+
+  await assert.rejects(
+    () => guarded.sendMail({ to: 'other@example.com', subject: 'Blocked' }),
+    /blocked unapproved recipient/i
+  );
+  await guarded.sendMail({ to: 'pizzarush.notifications+atlasqa@gmail.com', subject: 'Verify' });
+  await guarded.sendMail({ to: 'pizzarush.notifications+atlasqa@gmail.com', subject: 'Reset' });
+  await assert.rejects(
+    () =>
+      guarded.sendMail({
+        to: 'pizzarush.notifications+atlasqa@gmail.com',
+        subject: '3rd email blocked',
+      }),
+    /reached approved message limit/i
+  );
+  const status = guarded.getStatus();
+  assert.equal(status.emailsSent, 2);
+  assert.equal(status.remainingQuota, 0);
+  assert.equal(status.blockedAttempts, 2);
 });

@@ -23,10 +23,11 @@ PIZZA RUSH is a full-stack MERN pizza delivery web application being built in st
   - Exact-origin credentialed CORS allowlist, CSRF origin + `X-CSRF-Protection: 1` enforcement, `Cache-Control: no-store`, rate limiting, NoSQL injection protection, and centralized JSON error handling
 - **Database Layer & Models (`server/config/db.js`, `server/models/`):**
   - 9 Mongoose models: `User`, `AuthToken`, `AuthSession`, `Ingredient`, `Pizza`, `Order`, `Payment`, `StockMovement`, `Reservation`
-  - Safe additive Atlas schema provisioning (`server/scripts/provisionAuthSchema.js`) verified with 3 authentication collections and 14 indexes on `pizza_rush`
-- **Backend Authentication, Email & Session Suite (`server/` — Phase 03 Signed Off):**
+  - Dedicated MongoDB Atlas cluster (`PIZZA RUSH` / `PizzaRushCluster`, M0 FREE, AWS Singapore `ap-southeast-1`, database `pizza_rush`, `TLSv1.3`) provisioned via `server/scripts/provisionAllSchema.js`: **9 / 9 collections** and **36 / 36 indexes** (`27` app + `9` `_id_`), with explicit `NO-TTL` preserved on `reservations` (`autoCreate=false`, `autoIndex=false`)
+- **Backend Authentication, Email & Session Suite (`server/` — Phase 03 Complete & Signed Off):**
   - OWASP hardened `scrypt` password hashing (`N=32768, r=8, p=3`), password-bound email verification, resend cooldown, forgot/reset password with `credentialVersion` JWT invalidation, Nodemailer Gmail SMTP integration (`smtp.gmail.com:465`, strict TLSv1.2+), rotating `HttpOnly` refresh cookies with reuse-triggered family revocation, single-session logout, and logout-all devices
-  - Live Atlas + Gmail controlled E2E verified (`25 / 25`), live browser real-Gmail verification + dashboard sign-in verified (`npm run dev:auth:gmail` with recipient lock & single-email guardrail), and backend automated suite (`47 / 47` across 9 suites); normal `server/.env` preserves `AUTH_ENABLED=false` and `EMAIL_ENABLED=false` by default
+  - Four isolated runtime profiles (`dev:atlas`, `dev:atlas:gmail`, `dev:auth`, `dev:auth:gmail`) with zero silent cloud-to-local fallback; isolated cloud JWT signing key (`server/.env.atlas.jwt`, Git-ignored)
+  - Verified end-to-end on dedicated Atlas cloud: Stage 3 cloud auth manual QA (`5 / 5 PASS`), Stage 4 Atlas Gmail SMTP non-delivery verification (`PASS`), Stage 5 controlled live cloud email QA (`10 / 10 PASS`, `2 / 2` real Gmail deliveries, scoped QA alias cleanup verified, default `dev:atlas` restored with `EMAIL_ENABLED=false`), plus backend automated suite (**`50 / 50 PASS`** across **10** isolated suites); normal `server/.env` preserves `AUTH_ENABLED=false` and `EMAIL_ENABLED=false` by default
 - **Frontend UI & Authentication (`client/src/` — PIZZA RUSH Cinematic Inferno Edition):**
   - Ultra-realistic cinematic dark (`#080808` / `#141414` / `#D71920` / `#FF6500` / `#FFF5E6` / `#FFB547`) visual system (`Space Grotesk` + `Plus Jakarta Sans`), original PIZZA RUSH flame-and-slice vector emblem (`BrandLogo.jsx`), 9 local studio culinary images (`client/src/assets/images/`), seamless full-bleed hero, realistic multi-layer interactive pizza builder with **Assembled / Exploded Layers** view, and responsive layouts (`360px–1920px`)
   - Memory-only access JWT client (`services/authClient.js`) with zero `localStorage`/`sessionStorage` persistence, `credentials: 'include'`, `X-CSRF-Protection: 1`, and single-flight in-tab + cross-tab (`navigator.locks` + `BroadcastChannel`) refresh coordination
@@ -35,10 +36,10 @@ PIZZA RUSH is a full-stack MERN pizza delivery web application being built in st
   - Automated Vitest + Testing Library suite (`18 / 18`), `oxlint` (`0` warnings/errors), Vite production build, and headless Chrome visual + 15-point live browser auth E2E verified (`15 / 15`)
 
 ### Planned for Upcoming Phases (Not Yet Implemented)
-- Pizza catalog, custom pizza builder, cart, order placement, and admin inventory APIs & UI
+- Pizza catalog, custom pizza builder, cart, order placement, and admin inventory APIs & UI (Phase 04)
 - Payment gateway integration (Razorpay / Stripe webhook & signature verification)
 - Automated reservation-expiration sweeper job and low-stock admin email alerts
-- Database seeding scripts and live browser E2E verification with explicitly enabled auth
+- Database seeding scripts for catalog & ingredients
 
 ---
 
@@ -62,13 +63,14 @@ WebDev-L3-PizzaDelivery/
 │   ├── middleware/          # authMiddleware.js, csrfProtection.js, rateLimiter.js, validateRequest.js, errorHandler.js
 │   ├── models/              # 9 Mongoose schemas & models
 │   ├── routes/              # authRoutes.js
-│   ├── scripts/             # provisionAuthSchema.js, smtpSmokeTest.js, liveAuthEmailQa.js
+│   ├── scripts/             # atlasReadinessCheck.js, provisionAllSchema.js, provisionAuthSchema.js, migrateCustomerToAtlas.js, devAtlasServer.js, devAuthServer.js, smtpSmokeTest.js, liveAuthEmailQa.js
 │   ├── services/            # authService.js, emailService.js
 │   ├── templates/           # Branded HTML/text verification, reset, notification & SMTP test emails
 │   ├── utils/               # password.js, jwt.js, token.js, cookies.js, emailDispatcher.js, sanitize.js
 │   ├── validators/          # Zod schemas (authValidators.js)
-│   ├── tests/               # 9 offline & isolated replica-set test suites
-│   └── .env.example         # Backend environment placeholders only
+│   ├── tests/               # 10 offline & isolated replica-set test suites (50 test blocks)
+│   ├── .env.example         # Backend environment placeholders only
+│   └── .env.atlas.example   # Dedicated Atlas cloud profile placeholders only
 ├── docs/                    # Architecture & Phase 02–03 QA reports
 └── screenshots/             # Reserved for UI screenshots
 ```
@@ -97,9 +99,10 @@ npm install
 
 ## Environment Variable Setup
 
-Copy `server/.env.example` to `server/.env` (and optionally `client/.env.example` to `client/.env`) using your own local values. **Never commit `.env` files or real credentials to Git.**
+Copy `server/.env.example` to `server/.env`, `server/.env.atlas.example` to `server/.env.atlas` (for Dedicated Atlas Cloud mode), and optionally `client/.env.example` to `client/.env` using your own local values. **Never commit `.env`, `.env.atlas`, `.env.atlas.jwt`, or real credentials to Git.**
 
 - Normal backend defaults keep `AUTH_ENABLED=false`, `EMAIL_ENABLED=false`, and `COOKIE_ALLOW_INSECURE_HTTP=false`.
+- Dedicated Atlas Cloud mode (`npm run dev:atlas`) keeps `EMAIL_ENABLED=false` by default and stores its isolated cloud JWT secret locally in Git-ignored `server/.env.atlas.jwt`.
 - Frontend defaults to `VITE_API_BASE_URL=http://localhost:5000`.
 
 ---

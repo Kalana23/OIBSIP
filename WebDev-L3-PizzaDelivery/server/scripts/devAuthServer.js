@@ -22,7 +22,6 @@ const { buildSmtpTransportOptions, createEmailService } = require('../services/e
 const { createBoundedEmailDispatcher } = require('../utils/emailDispatcher');
 const { APPROVED_AUTH_SCHEMA_SPEC } = require('./provisionAuthSchema');
 
-const DEFAULT_APPROVED_GMAIL_RECIPIENT = 'jenniferbolling402@gmail.com';
 const DEFAULT_MAX_GMAIL_EMAILS = 1;
 
 const LOCAL_RS_NAME = 'pizzaRushLocalDevRS';
@@ -253,12 +252,14 @@ async function ensureLocalAuthSchema(connection) {
 
 function createGuardedRealGmailTransport({
   emailConfig,
-  approvedRecipient = DEFAULT_APPROVED_GMAIL_RECIPIENT,
+  approvedRecipient = process.env.DEV_GMAIL_ALLOWED_RECIPIENT || '',
   maxEmails = DEFAULT_MAX_GMAIL_EMAILS,
 }) {
   const allowedEmail = String(approvedRecipient || '').trim().toLowerCase();
-  if (!allowedEmail || !allowedEmail.includes('@')) {
-    throw new Error('A valid approved recipient email is required for --real-gmail mode.');
+  if (!allowedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(allowedEmail)) {
+    throw new Error(
+      'DEV_GMAIL_ALLOWED_RECIPIENT env var with a valid approved recipient email is required for --real-gmail mode.'
+    );
   }
 
   const parsedLimit = Number(maxEmails);
@@ -395,8 +396,7 @@ async function startLocalDevAuthServer(options = {}) {
 
     guardedGmailTransport = createGuardedRealGmailTransport({
       emailConfig,
-      approvedRecipient:
-        process.env.DEV_GMAIL_ALLOWED_RECIPIENT || DEFAULT_APPROVED_GMAIL_RECIPIENT,
+      approvedRecipient: process.env.DEV_GMAIL_ALLOWED_RECIPIENT || '',
       maxEmails: Number(process.env.DEV_GMAIL_MAX_EMAILS || DEFAULT_MAX_GMAIL_EMAILS),
     });
 

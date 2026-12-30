@@ -3,7 +3,7 @@
 **Project:** PIZZA RUSH (*Hot. Fast. Delivered.*)  
 **Internship:** Oasis Infobyte OIBSIP — Level 03: Advanced Full-Stack Development  
 **Last Updated:** 2026-12-30  
-**Current Phase Status:** **STAGE 3 SIGNED OFF (5/5 USER-CONFIRMED MANUAL CLOUD AUTH QA PASS) & STAGE 4 DEDICATED ATLAS CLOUD GMAIL SMTP INTEGRATION VERIFIED (NON-DELIVERY) — AWAITING APPROVAL BEFORE ANY REAL EMAIL OR PHASE 04**
+**Current Phase Status:** **PHASE 03 COMPLETE & SIGNED OFF — STAGES 1–5 PASSED (`10/10` STAGE 5 LIVE CLOUD EMAIL QA + `5/5` STAGE 3 CLOUD AUTH QA USER-CONFIRMED; SCOPED CLEANUP VERIFIED; `dev:atlas` RESTORED WITH `EMAIL_ENABLED=false`)**
 
 ---
 
@@ -13,10 +13,10 @@ Created via authenticated Chrome DevTools session strictly on `https://cloud.mon
 
 | Property | Configured Value |
 | :--- | :--- |
-| **MongoDB Atlas Account** | `kalananeranjana30@gmail.com` |
-| **Existing Organization** | `Kalana's Org - 2026-08-07` (`6a7553c415e75fe5a9993a79`) |
+| **MongoDB Atlas Account** | `<atlas-account-owner-email>` *(redacted for Git privacy)* |
+| **Existing Organization** | `<developer-atlas-org>` (`<atlas-org-id>`) |
 | **Untouched Existing Project** | `Project 0` (`Cluster0` — completely unmodified) |
-| **New Dedicated Project Name** | `PIZZA RUSH` (Project ID: `6b3320837a610be860d2e327`) |
+| **New Dedicated Project Name** | `PIZZA RUSH` (Project ID: `<atlas-project-id>`) |
 | **New Dedicated Cluster Name** | `PizzaRushCluster` |
 | **Cluster Tier** | **M0 FREE** (`$0/hour`, 512 MB storage, Shared RAM/vCPU) |
 | **Cloud Provider & Region** | **AWS / Singapore (`ap-southeast-1`)** |
@@ -31,7 +31,7 @@ Created via authenticated Chrome DevTools session strictly on `https://cloud.mon
 ## 2. Security Configuration & Credential Remediation Status
 
 ### Network Access (IP Access List)
-- **Allowed Entry:** `175.157.175.53/32` — Description: `"PIZZA RUSH dev IP"` (current public IP only).
+- **Allowed Entry:** `<developer-public-ip>/32` — Description: `"PIZZA RUSH dev IP"` (single current developer public IPv4 only; redacted for Git privacy).
 - **Unrestricted Access (`0.0.0.0/0`):** **NOT PRESENT**.
 - **Transport Security:** TLS enabled (`TLSv1.3` verified across all 3 shards with `rejectUnauthorized: true`).
 
@@ -93,10 +93,10 @@ Executed via reusable script `server/scripts/migrateCustomerToAtlas.js` (default
 
 - **Source:** `127.0.0.1:27028/pizza_rush_local_dev` (started without resetting data; preserved completely untouched: `5` local users before and after).
 - **Target:** `pizzarushcluster.9hsb7kf.mongodb.net` → `pizza_rush.users`.
-- **Migrated Account (Exact Single Document via Replica-Set Transaction):**
-  - `_id`: `6b31f6c21ffadd7cb472a94f` (preserved identically)
-  - `fullName`: `Jennifer Bolling`
-  - `email`: `jenniferbolling402@gmail.com`
+- **Migrated Account (Exact Single Document via Replica-Set Transaction — PII redacted for Git privacy):**
+  - `_id`: `<redacted-objectid>` (preserved identically)
+  - `fullName`: `<redacted-customer-name>`
+  - `email`: `<redacted-customer-email>`
   - `role`: `customer`
   - `accountStatus`: `active`
   - `isEmailVerified`: `true` (`emailVerifiedAt: 2026-12-28T10:21:05.275Z`)
@@ -112,7 +112,7 @@ Executed via reusable script `server/scripts/migrateCustomerToAtlas.js` (default
 
 ---
 
-## 6. Three Separate Environment Profiles (No Silent Cloud-to-Local Fallback)
+## 6. Four Separate Environment Profiles (No Silent Cloud-to-Local Fallback)
 
 | # | Environment Mode | Command (`server/`) | Database Target | Email Behavior |
 | :-: | :--- | :--- | :--- | :--- |
@@ -128,7 +128,7 @@ Executed via reusable script `server/scripts/migrateCustomerToAtlas.js` (default
 | Check | Status | Details |
 | :--- | :---: | :--- |
 | Dedicated Atlas project `PIZZA RUSH` & M0 FREE `PizzaRushCluster` (AWS Singapore) | **PASS** | Active (`MongoDB 8.0.40`, 3-node RS, `$0/hour`, Sample Data OFF); `Project 0`/`Cluster0` untouched |
-| Network Access current IP only (`0.0.0.0/0` absent) | **PASS** | `175.157.175.53/32` only |
+| Network Access current IP only (`0.0.0.0/0` absent) | **PASS** | `<developer-public-ip>/32` only |
 | Scoped DB user `pizza_rush_app` (`readWrite@pizza_rush` only) | **PASS** | Verified via `connectionStatus`: exact single role `[{ role: "readWrite", db: "pizza_rush" }]` |
 | Application-scoped SRV DNS + `TLSv1.3` + authenticated ping (`npm run atlas:check`) | **PASS** | `3/3` shards `TLSv1.3` `authorized: true`; `pingOk: true` (`66–91 ms`) |
 | Stage 1 — Controlled 9-collection / 36-index schema provisioning (`--apply`) | **PASS** | `9/9` collections, `27/27` app indexes, `9/9` `_id_` indexes, `36/36` total, `reservationHasTtl: false`, `0` conflicts |
@@ -146,7 +146,10 @@ Executed via reusable script `server/scripts/migrateCustomerToAtlas.js` (default
 | Stage 4 — Dedicated Atlas Cloud + Gmail verify-only (`npm run dev:atlas:gmail:verify`) | **PASS** | `pizzarushcluster.9hsb7kf.mongodb.net/pizza_rush`, `pingOk: true` (`80 ms`), `scopedReadWritePizzaRushOnly: true`, `collectionsVerified: 9`, `fallbackToLocalBlocked: true`, `smtpVerified: true` (`1248 ms`), `frontendUrl: http://localhost:5173`, `emailSent: false`, `appliedWrites: false` |
 | Stage 4 — Atlas data integrity & legitimate session audit (read-only) | **PASS** | `9/9` collections, `36/36` indexes (`9` `_id_` + `27` app), `reservationHasTtl: false`, `users: 1` (verified active customer), `authsessions: 1` (`revoked: 1` from completed Stage 3 manual QA logout — preserved untouched), all other `7` collections `0` |
 | Stage 4 — Full isolated regression suites (zero live Atlas writes, zero real emails) | **PASS** | Backend `npm test`: **`50 / 50 PASS`** across **`10`** suites (includes `atlasCloudProfile.test.js`); Frontend `oxlint`: **`0`** warnings/errors (`46` files), `vitest`: **`18 / 18 PASS`**, `vite build`: **`PASS`** (`798 ms`) |
-| Stage 4 — Live real-email delivery test in Atlas Cloud + Gmail mode | **NOT TESTED (AWAITING APPROVAL)** | Intentionally held per Stage 4 approval gate (`0` real emails sent) |
+| Stage 5 — Guarded Cloud Gmail SMTP delivery (`pizzarush.notifications+atlasqa@gmail.com`) | **PASS (2/2 Sent, 1 Blocked by 2-Email Cap)** | Email 1 (`Verify your PIZZA RUSH account`, `2026-12-30T17:17:06.422Z`, `messageId: <redacted-gmail-message-id>`, `accepted: 1`); Email 2 (`Reset your PIZZA RUSH password`, `2026-12-30T17:20:06.039Z`, `messageId: <redacted-gmail-message-id>`, `accepted: 1`); 3rd async notification cleanly blocked by `maxEmails=2` guardrail (`remainingQuota: 0`, `blockedAttempts: 1`) |
+| Stage 5 — Live Cloud Registration & Password Reset Manual QA (user-confirmed) | **PASS (10/10 User-Confirmed)** | Both real emails received; registration, unverified rejection, Gmail verification, single-use verify-token rejection, dashboard login, forgot-password, Gmail reset, single-use reset-token rejection, previous session revocation (`credentialVersion: 0 -> 1`), old-password rejection, new-password login & logout all confirmed **PASS** |
+| Stage 5 — Narrowly scoped QA account cleanup (`<redacted-qa-objectid>`) | **PASS** | Deleted strictly by QA `_id` + alias email: `deletedUsers: 1`, `deletedAuthTokens: 2`, `deletedAuthSessions: 2`, `qaRemainingCount: 0`. Post-cleanup Atlas integrity restored to exact pre-QA baseline: `9/9` collections, `36/36` indexes, `reservationHasTtl: false`, `users: 1` (verified real customer intact), `authsessions: 1` (revoked Stage 3 session intact), all other `7` collections `0` |
+| Stage 5 — Default cloud backend restoration (`npm run dev:atlas`, `EMAIL_ENABLED=false`) & final regression | **PASS** | `GET /api/health` -> `OK`, `GET /api/ready` -> `READY` (`pizza_rush`, `pizzarushcluster.9hsb7kf.mongodb.net`), `GET /api/atlas/gmail-status` -> `404` (`EMAIL_ENABLED=false` confirmed), `GET /api/auth/me` -> `401 TOKEN_MISSING`, `POST /api/auth/login` (no CSRF) -> `403 CSRF_HEADER_REQUIRED`, frontend `http://localhost:5173/` -> `200`; final backend `npm test`: **`50/50 PASS`**, frontend `oxlint`: **`0` issues**, `vitest`: **`18/18 PASS`**, `vite build`: **`PASS`** (`745 ms`); `TRACKED_SECRET_FILES=0`, `LOCAL_DEV_DB_INTACT=True` |
 
 ---
 
@@ -186,11 +189,11 @@ npm run dev -- --host localhost
 
 ---
 
-## 9. Remaining Actions & Approval Gate
+## 9. Phase 03 Final Completion Status & Next Approval Gate
 
-1. **Completed:** Dedicated Atlas project & M0 cluster setup, Stage 1 Schema Provisioning (`9/9` collections, `36/36` indexes), Stage 2 Scoped Customer Migration, Stage 3 Dedicated Atlas Cloud Backend Activation + `5/5` User-Confirmed Manual Cloud Auth QA, and **Stage 4 Dedicated Atlas Cloud Gmail SMTP Integration & Non-Delivery Verification**.
-2. **Awaiting Explicit Developer Approval Before Executing:**
-   - Controlled real-email QA in `npm run dev:atlas:gmail` mode (recommended: one dedicated disposable/owned test inbox for register → verify → forgot/reset, without resetting or modifying the existing verified customer account).
-   - Git commits or pushes to GitHub.
-   - Phase 04 development (Real Pizza Catalog, Inventory & Interactive Custom Pizza Builder).
+1. **PHASE 03 — COMPLETE & SIGNED OFF:** Dedicated MongoDB Atlas project (`PIZZA RUSH`) & M0 FREE `PizzaRushCluster`, Stage 1 Schema Provisioning (`9/9` collections, `36/36` indexes), Stage 2 Scoped Customer Migration, Stage 3 Dedicated Atlas Cloud Backend Activation + `5/5` User-Confirmed Manual Cloud Auth QA, Stage 4 Dedicated Atlas Cloud Gmail SMTP Integration, and **Stage 5 Controlled Live Cloud Email QA (`10/10` User-Confirmed + `2/2` Real Gmail Deliveries + Scoped Cleanup + `dev:atlas` Restored + `50/50` Backend & `18/18` Frontend Regression)** are all **100% PASSED**.
+2. **Privacy Sanitization Note:** Personal emails, Atlas account/org/project IDs, developer public IPv4, MongoDB document ObjectIds, and Gmail message IDs have been redacted from this Git-tracked report while an unredacted private archive copy is preserved outside the Git repository.
+3. **Awaiting Explicit Developer Approval Before Proceeding To:**
+   - GitHub push of the local Phase 03 checkpoint commit.
+   - **Phase 04** development (Real Pizza Catalog, Inventory & Interactive Custom Pizza Builder per `docs/PHASE_04_Catalog_Inventory_Builder_Implementation_Plan.md`).
    - Any public deployment.

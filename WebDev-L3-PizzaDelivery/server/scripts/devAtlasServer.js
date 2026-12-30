@@ -205,6 +205,84 @@ function loadCloudGmailEmailConfig({ atlasParsedEnv = {}, fallbackEnvPath = DEFA
   return emailConfig;
 }
 
+function createGuardedAtlasGmailTransport({
+  transporter,
+  emailConfig,
+  allowedRecipient = null,
+  maxEmails = null,
+}) {
+  const normalizedAllowed = allowedRecipient
+    ? String(allowedRecipient).trim().toLowerCase()
+    : null;
+  const parsedMax =
+    maxEmails !== null && maxEmails !== undefined && String(maxEmails).trim() !== ''
+      ? Number(maxEmails)
+      : null;
+
+  if (parsedMax !== null && (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > 10)) {
+    throw new Error('ATLAS_GMAIL_MAX_EMAILS must be an integer between 1 and 10.');
+  }
+
+  let emailsSent = 0;
+  let blockedAttempts = 0;
+  const deliveries = [];
+
+  return {
+    getStatus() {
+      return {
+        mode: 'dedicated-atlas-cloud-gmail',
+        host: emailConfig.smtp.host,
+        port: emailConfig.smtp.port,
+        secure: emailConfig.smtp.secure,
+        tlsRejectUnauthorized: emailConfig.smtp.tls.rejectUnauthorized,
+        sender: emailConfig.from,
+        frontendUrl: emailConfig.frontendUrl,
+        allowedRecipient: normalizedAllowed,
+        maxEmails: parsedMax,
+        emailsSent,
+        remainingQuota: parsedMax !== null ? Math.max(0, parsedMax - emailsSent) : null,
+        blockedAttempts,
+        deliveries: deliveries.slice(),
+      };
+    },
+    async verify() {
+      return transporter.verify();
+    },
+    async sendMail(mailOptions) {
+      const target = String((mailOptions && mailOptions.to) || '').trim().toLowerCase();
+      if (normalizedAllowed && target !== normalizedAllowed) {
+        blockedAttempts += 1;
+        throw new Error(
+          `Atlas Gmail guardrail blocked unapproved recipient "${target}". Only "${normalizedAllowed}" is allowed.`
+        );
+      }
+      if (parsedMax !== null && emailsSent >= parsedMax) {
+        blockedAttempts += 1;
+        throw new Error(
+          `Atlas Gmail guardrail reached approved message limit (${parsedMax} email(s) max).`
+        );
+      }
+
+      const info = await transporter.sendMail(mailOptions);
+      emailsSent += 1;
+      const record = {
+        index: emailsSent,
+        subject: String((mailOptions && mailOptions.subject) || ''),
+        to: target,
+        sentAt: new Date().toISOString(),
+        messageId: info && info.messageId ? String(info.messageId) : null,
+        acceptedCount: Array.isArray(info && info.accepted) ? info.accepted.length : 0,
+        rejectedCount: Array.isArray(info && info.rejected) ? info.rejected.length : 0,
+      };
+      deliveries.push(record);
+      console.log(
+        `[ATLAS-GMAIL] Real SMTP accepted (${emailsSent}/${parsedMax ?? 'unbounded'}) -> ${target} | subject="${record.subject}" | messageId=${record.messageId || 'n/a'}`
+      );
+      return info;
+    },
+  };
+}
+
 function getOrCreateAtlasJwtSecret(parsedEnv) {
   const fromEnvAtlas = String(parsedEnv.ATLAS_JWT_ACCESS_SECRET || '').trim();
   if (fromEnvAtlas.length >= 64 && !fromEnvAtlas.includes('<')) {
@@ -318,12 +396,20 @@ async function startDedicatedAtlasServer(options = {}) {
 
   let emailConfig;
   let smtpTransporter = null;
+  let guardedGmailTransport = null;
   let smtpVerifyLatencyMs = null;
 
   if (realGmailMode) {
     try {
       emailConfig = loadCloudGmailEmailConfig({ atlasParsedEnv: parsedEnv });
-      smtpTransporter = nodemailer.createTransport(buildSmtpTransportOptions(emailConfig));
+      const rawTransporter = nodemailer.createTransport(buildSmtpTransportOptions(emailConfig));
+      guardedGmailTransport = createGuardedAtlasGmailTransport({
+        transporter: rawTransporter,
+        emailConfig,
+        allowedRecipient: process.env.ATLAS_GMAIL_ALLOWED_RECIPIENT || null,
+        maxEmails: process.env.ATLAS_GMAIL_MAX_EMAILS || null,
+      });
+      smtpTransporter = guardedGmailTransport;
       const smtpStart = Date.now();
       await smtpTransporter.verify();
       smtpVerifyLatencyMs = Date.now() - smtpStart;
@@ -408,6 +494,21 @@ async function startDedicatedAtlasServer(options = {}) {
     },
     emailService,
     emailDispatcher,
+    mountExtraRoutes(expressApp) {
+      if (realGmailMode && guardedGmailTransport) {
+        expressApp.get('/api/atlas/gmail-status', (_req, res) => {
+          res.setHeader('Cache-Control', 'no-store');
+          res.status(200).json({
+            success: true,
+            data: {
+              ...guardedGmailTransport.getStatus(),
+              smtpVerifiedAtStartup: true,
+              smtpVerifyLatencyMs,
+            },
+          });
+        });
+      }
+    },
     pingDb: async () => {
       if (connection.readyState !== 1 || !connection.db) {
         return {
@@ -457,10 +558,16 @@ async function startDedicatedAtlasServer(options = {}) {
   console.log('[ATLAS-CLOUD] Fallback:  DISABLED (never silently falls back to local MongoDB)');
   console.log('[ATLAS-CLOUD] Auth:      ENABLED (isolated cloud JWT secret, HttpOnly strict cookie)');
   if (realGmailMode) {
+    const st = guardedGmailTransport.getStatus();
     console.log(
       `[ATLAS-CLOUD] Email:     GMAIL SMTP ENABLED (${emailConfig.smtp.host}:${emailConfig.smtp.port}, strict TLS verified in ${smtpVerifyLatencyMs}ms)`
     );
     console.log(`[ATLAS-CLOUD] Links:     ${emailConfig.frontendUrl}`);
+    if (st.allowedRecipient || st.maxEmails !== null) {
+      console.log(
+        `[ATLAS-CLOUD] Guardrail: Recipient=${st.allowedRecipient || 'any'} | MaxEmails=${st.maxEmails ?? 'unbounded'}`
+      );
+    }
   } else {
     console.log('[ATLAS-CLOUD] Email:     DISABLED (no real SMTP sends until explicitly enabled)');
   }
@@ -500,5 +607,6 @@ module.exports = {
   parseCliFlags,
   validateAtlasUri,
   loadCloudGmailEmailConfig,
+  createGuardedAtlasGmailTransport,
   startDedicatedAtlasServer,
 };

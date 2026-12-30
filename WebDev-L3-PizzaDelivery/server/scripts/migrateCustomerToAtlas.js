@@ -13,7 +13,6 @@ const { APPROVED_ALL_SCHEMA_SPEC } = require('./provisionAllSchema');
 mongoose.set('autoCreate', false);
 mongoose.set('autoIndex', false);
 
-const APPROVED_EMAIL = 'jenniferbolling402@gmail.com';
 const EXPECTED_ATLAS_HOST = 'pizzarushcluster.9hsb7kf.mongodb.net';
 const EXPECTED_ATLAS_DB = 'pizza_rush';
 
@@ -47,7 +46,7 @@ function parseCliArgs(argv) {
   let mode = 'dry-run';
   let hasDryRun = false;
   let hasApply = false;
-  let email = APPROVED_EMAIL;
+  let email = String(process.env.MIGRATE_CUSTOMER_EMAIL || '').trim().toLowerCase();
 
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -69,9 +68,9 @@ function parseCliArgs(argv) {
     throw new Error('Cannot specify both --dry-run and --apply.');
   }
 
-  if (email !== APPROVED_EMAIL) {
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new Error(
-      `Refusing unapproved migration target email. Only "${APPROVED_EMAIL}" is approved for Stage 2.`
+      'Target customer email is required. Pass --email <customer-email> or set MIGRATE_CUSTOMER_EMAIL.'
     );
   }
 
@@ -274,7 +273,15 @@ function loadAtlasUri() {
   return uri;
 }
 
-async function runCustomerMigration({ mode = 'dry-run', email = APPROVED_EMAIL } = {}) {
+async function runCustomerMigration({ mode = 'dry-run', email } = {}) {
+  const normalizedEmail = String(email || process.env.MIGRATE_CUSTOMER_EMAIL || '')
+    .trim()
+    .toLowerCase();
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new Error(
+      'A valid target customer email is required via --email or MIGRATE_CUSTOMER_EMAIL.'
+    );
+  }
   const atlasUri = loadAtlasUri();
   ensureSrvDnsResolvers(atlasUri);
 
@@ -288,11 +295,11 @@ async function runCustomerMigration({ mode = 'dry-run', email = APPROVED_EMAIL }
     const localUsersCol = localDb.collection('users');
 
     const localTotalUsers = await localUsersCol.countDocuments({});
-    const matchingSourceDocs = await localUsersCol.find({ email }).toArray();
+    const matchingSourceDocs = await localUsersCol.find({ email: normalizedEmail }).toArray();
 
     if (matchingSourceDocs.length !== 1) {
       throw new Error(
-        `Expected exactly 1 source account for "${email}", found ${matchingSourceDocs.length}.`
+        `Expected exactly 1 source account for the specified target email, found ${matchingSourceDocs.length}.`
       );
     }
 
@@ -552,6 +559,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  APPROVED_EMAIL,
+  parseCliArgs,
   runCustomerMigration,
 };

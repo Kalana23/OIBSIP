@@ -211,10 +211,10 @@ After the system restart on `2026-12-25`, manual execution of both `npm run qa:l
 | **3. Gmail SMTP Independence** | `npm run smtp:smoke` (verify-only, 0 emails sent) | `status: "PASS"`, `smtp.gmail.com:465`, `secure: true`, `tlsRejectUnauthorized: true`, `tlsMinVersion: TLSv1.2`, `verify.ok: true` (`2603 ms`), `emailSent: false`. | **PASS — OpenSSL/TLS & SMTP healthy** |
 | **4. Atlas DNS/SRV & TCP** | Read-only SRV lookup + TCP probe on port `27017` | Initial loopback DNS `["127.0.0.1"]` switched cleanly to `["1.1.1.1", "8.8.8.8"]`; `_mongodb._tcp.<cluster>` resolved **3** shards; all **3/3** shards resolved IPv4 and accepted raw TCP connections (`258 ms`, `224 ms`, `214 ms`). | **PASS — DNS & port 27017 open** |
 | **5. Per-Shard TLS & Official Driver** | Direct `tls.connect` (with SNI) on all 3 shards + read-only `mongoose.createConnection` ping | All **3/3** shards returned `ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR` (`SSL alert number 80`). Official MongoDB driver threw `MongooseServerSelectionError` (`ReplicaSetNoPrimary`) explicitly citing **Atlas IP whitelist rejection**. | **FAIL — Atlas edge proxy rejected client IP at TLS SNI** |
-| **6. Public IP After Restart** | Read-only public IP check (`https://api.ipify.org`) | Current public IPv4 address: **`175.157.103.213`** (HTTPS TLS succeeded cleanly). | **Dynamic ISP IPv4 changed / not allowlisted on Atlas** |
+| **6. Public IP After Restart** | Read-only public IP check (`https://api.ipify.org`) | Current public IPv4 address: **`<developer-public-ip>`** *(redacted for Git privacy)* (HTTPS TLS succeeded cleanly). | **Dynamic ISP IPv4 changed / not allowlisted on Atlas** |
 
 ### 10.3 Verified Root Cause
-**External Environment Blocker (Not a Code Defect):** After the system restart / new ISP lease, the developer workstation's current public IPv4 address (**`175.157.103.213`**) is not allowlisted in **MongoDB Atlas Network Access** (or the Atlas cluster is paused). On MongoDB Atlas shared/multi-tenant proxy infrastructure, TCP port `27017` accepts the initial socket, reads the client's TLS `ClientHello` SNI hostname to identify the tenant cluster, and immediately aborts the handshake with **TLS Alert 80 (`tlsv1 alert internal error`)** when the source IP is blocked by the cluster's IP Access List. Both our preflight script and the official MongoDB driver failed closed identically without performing writes or sending emails.
+**External Environment Blocker (Not a Code Defect):** After the system restart / new ISP lease, the developer workstation's current public IPv4 address (**`<developer-public-ip>`**) is not allowlisted in **MongoDB Atlas Network Access** (or the Atlas cluster is paused). On MongoDB Atlas shared/multi-tenant proxy infrastructure, TCP port `27017` accepts the initial socket, reads the client's TLS `ClientHello` SNI hostname to identify the tenant cluster, and immediately aborts the handshake with **TLS Alert 80 (`tlsv1 alert internal error`)** when the source IP is blocked by the cluster's IP Access List. Both our preflight script and the official MongoDB driver failed closed identically without performing writes or sending emails.
 
 ### 10.4 Code Changes & Verification Results (2026-12-25)
 - **Code Changes Applied:** **None** (no code defect was confirmed; strict TLS verification, fail-closed error handling, and secret redaction functioned exactly as intended).
@@ -225,7 +225,7 @@ After the system restart on `2026-12-25`, manual execution of both `npm run qa:l
 ### 10.5 Required Safe Manual Remediation (Developer Action)
 1. Sign in to **MongoDB Atlas** -> select the **PIZZA RUSH** project -> **Security -> Network Access**.
 2. Confirm the Atlas cluster status is **Active** (not paused).
-3. Add **only your current specific public IPv4 address** (`175.157.103.213/32` — **do NOT use `0.0.0.0/0`**) and wait until its status shows **Active**.
+3. Add **only your current specific public IPv4 address** (`<developer-public-ip>/32` — **do NOT use `0.0.0.0/0`**) and wait until its status shows **Active**.
 4. Re-run the read-only preflight check from Windows CMD:
    ```cmd
    cd /d D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
@@ -301,7 +301,7 @@ Reproduced identically against an isolated local MongoDB replica set by feeding 
 ## 12. Final Live Execution Sign-Off & Post-Execution Verification Addendum (2026-12-25)
 
 ### 12.1 Prior Incident Resolution Summary
-- **Incident 1 (Atlas TLS `SSL alert number 80`):** Root cause confirmed as dynamic ISP public IPv4 change (`175.157.103.213`) after restart; resolved by updating MongoDB Atlas Network Access IP Access List (`TLSv1.3`, `authorized: true` restored).
+- **Incident 1 (Atlas TLS `SSL alert number 80`):** Root cause confirmed as dynamic ISP public IPv4 change (`<developer-public-ip>`) after restart; resolved by updating MongoDB Atlas Network Access IP Access List (`TLSv1.3`, `authorized: true` restored).
 - **Incident 2 (Stage `B-04` `HTTP 400` vs `401`):** Root cause confirmed strictly inside `liveAuthEmailQa.js` (`extractTokenInput` failing on Gmail redirect / wrapped links, raw TTY paste handling, weak B-03 check); fixed in `liveAuthEmailQa.js` and covered by targeted regression tests (`HARN-04`) without altering `/api/auth/verify-email` or weakening expected `HTTP 401`.
 
 ### 12.2 Verified Controlled Live Execution Summary (`--execute-live`)
