@@ -1,10 +1,12 @@
 const mongoose = require('mongoose');
 const Ingredient = require('./Ingredient');
+const Pizza = require('./Pizza');
 
 const { Schema } = mongoose;
 
 const CURRENCY_REGEX = /^[A-Z]{3}$/;
 const PHONE_REGEX = /^[+\d\s-]{7,20}$/;
+const IDEMPOTENCY_KEY_REGEX = /^[a-zA-Z0-9:._-]+$/;
 
 const ORDER_ITEM_TYPES = Object.freeze(['catalog', 'custom']);
 const PAYMENT_STATUSES = Object.freeze([
@@ -27,6 +29,13 @@ const CONFIRMED_FULFILLMENT_STATUSES = Object.freeze([
   'in_kitchen',
   'sent_to_delivery',
   'delivered',
+]);
+const RECONCILIATION_STATUSES = Object.freeze([
+  'none',
+  'late_payment_refund_required',
+  'duplicate_payment_refund_required',
+  'payment_state_uncertain',
+  'resolved',
 ]);
 
 function isNonNegativeInteger(value) {
@@ -91,6 +100,16 @@ const orderItemSchema = new Schema(
       },
       default: 'catalog',
     },
+    itemKindSnapshot: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      enum: {
+        values: Pizza.ITEM_KINDS,
+        message: 'Item kind snapshot must be pizza, side, drink, or dessert.',
+      },
+      default: undefined,
+    },
     pizza: {
       type: Schema.Types.ObjectId,
       ref: 'Pizza',
@@ -107,6 +126,44 @@ const orderItemSchema = new Schema(
       required: [true, 'Item name snapshot is required.'],
       trim: true,
       maxlength: [120, 'Item name snapshot cannot exceed 120 characters.'],
+    },
+    sizeId: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: null,
+      validate: {
+        validator: function validOptionalSizeId(value) {
+          if (value === null || value === undefined) return true;
+          return Pizza.SIZE_IDS.includes(value);
+        },
+        message: 'sizeId must be null or one of: regular, medium, large.',
+      },
+    },
+    sizeLabel: {
+      type: String,
+      trim: true,
+      maxlength: [40, 'Size label snapshot cannot exceed 40 characters.'],
+      default: null,
+    },
+    sizePriceDeltaSnapshot: {
+      type: Number,
+      default: 0,
+      min: [0, 'Size price delta snapshot cannot be negative.'],
+      validate: {
+        validator: isNonNegativeInteger,
+        message: 'Size price delta snapshot must be a non-negative integer in minor units.',
+      },
+    },
+    recipeMultiplierSnapshot: {
+      type: Number,
+      default: 1,
+      min: [1, 'Recipe multiplier snapshot must be at least 1.'],
+      max: [5, 'Recipe multiplier snapshot cannot exceed 5.'],
+      validate: {
+        validator: (value) => typeof value === 'number' && Number.isFinite(value),
+        message: 'Recipe multiplier snapshot must be a finite number.',
+      },
     },
     basePriceSnapshot: {
       type: Number,
@@ -277,6 +334,23 @@ const orderSchema = new Schema(
       ref: 'User',
       required: [true, 'Customer reference is required.'],
     },
+    checkoutIdempotencyKey: {
+      type: String,
+      trim: true,
+      minlength: [8, 'Checkout idempotency key must be at least 8 characters.'],
+      maxlength: [128, 'Checkout idempotency key cannot exceed 128 characters.'],
+      match: [
+        IDEMPOTENCY_KEY_REGEX,
+        'Checkout idempotency key may contain only alphanumeric characters, ":", ".", "_", and "-".',
+      ],
+      default: undefined,
+    },
+    checkoutFingerprint: {
+      type: String,
+      trim: true,
+      maxlength: [128, 'Checkout fingerprint cannot exceed 128 characters.'],
+      default: undefined,
+    },
     items: {
       type: [orderItemSchema],
       required: [true, 'Order must contain at least one item.'],
@@ -290,6 +364,12 @@ const orderSchema = new Schema(
     deliveryAddress: {
       type: deliveryAddressSchema,
       required: [true, 'Delivery address snapshot is required.'],
+    },
+    deliveryNotes: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [300, 'Delivery notes cannot exceed 300 characters.'],
     },
     // All order monetary values are stored in integer minor currency units.
     subtotalAmount: {
@@ -384,6 +464,29 @@ const orderSchema = new Schema(
           'Unpaid orders cannot be moved to a confirmed fulfillment status (order_received, in_kitchen, sent_to_delivery, delivered).',
       },
     },
+    paymentExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+    cancellationReason: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [300, 'Cancellation reason cannot exceed 300 characters.'],
+    },
+    reconciliationStatus: {
+      type: String,
+      required: true,
+      enum: {
+        values: RECONCILIATION_STATUSES,
+        message: 'Invalid reconciliation status.',
+      },
+      default: 'none',
+    },
     statusHistory: {
       type: [statusHistoryEntrySchema],
       default: [],
@@ -398,10 +501,20 @@ const orderSchema = new Schema(
 orderSchema.index({ orderNumber: 1 }, { unique: true, sparse: true });
 orderSchema.index({ customer: 1, createdAt: -1 });
 orderSchema.index({ fulfillmentStatus: 1, paymentStatus: 1, createdAt: -1 });
+// Additive Phase 05 index #1: per-customer checkout idempotency guard (partial string filter preserves legacy docs).
+orderSchema.index(
+  { customer: 1, checkoutIdempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { checkoutIdempotencyKey: { $type: 'string' } },
+  }
+);
 
 const Order = mongoose.models.Order || mongoose.model('Order', orderSchema);
 Order.ITEM_TYPES = ORDER_ITEM_TYPES;
 Order.PAYMENT_STATUSES = PAYMENT_STATUSES;
 Order.FULFILLMENT_STATUSES = FULFILLMENT_STATUSES;
+Order.CONFIRMED_FULFILLMENT_STATUSES = CONFIRMED_FULFILLMENT_STATUSES;
+Order.RECONCILIATION_STATUSES = RECONCILIATION_STATUSES;
 
 module.exports = Order;

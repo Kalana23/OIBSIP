@@ -171,8 +171,6 @@ test('STEP 21 Isolated Replica Set — 36->40 additive indexes, transactional se
     User: UserBase.schema,
     AuthToken: AuthTokenBase.schema,
     AuthSession: AuthSessionBase.schema,
-    Order: OrderBase.schema,
-    Payment: PaymentBase.schema,
   });
 
   try {
@@ -180,10 +178,16 @@ test('STEP 21 Isolated Replica Set — 36->40 additive indexes, transactional se
     const db = rs.connection.db;
 
     // Simulate the exact 36-index live Atlas pre-Step-21 state:
-    // Create the 4 catalog/inventory collections with ONLY their pre-Step-16 baseline indexes.
-    for (const colName of ['pizzas', 'ingredients', 'stockmovements', 'reservations']) {
+    // Create orders, payments & the 4 catalog/inventory collections with ONLY their pre-Step-16/23 baseline indexes.
+    for (const colName of ['orders', 'payments', 'pizzas', 'ingredients', 'stockmovements', 'reservations']) {
       await db.createCollection(colName);
     }
+    await db.collection('orders').createIndex({ orderNumber: 1 }, { name: 'orderNumber_1', unique: true, sparse: true });
+    await db.collection('orders').createIndex({ customer: 1, createdAt: -1 }, { name: 'customer_1_createdAt_-1' });
+    await db.collection('orders').createIndex({ fulfillmentStatus: 1, paymentStatus: 1, createdAt: -1 }, { name: 'fulfillmentStatus_1_paymentStatus_1_createdAt_-1' });
+    await db.collection('payments').createIndex({ gateway: 1, gatewayOrderId: 1 }, { name: 'gateway_1_gatewayOrderId_1', unique: true });
+    await db.collection('payments').createIndex({ gateway: 1, gatewayPaymentId: 1 }, { name: 'gateway_1_gatewayPaymentId_1', unique: true, partialFilterExpression: { gatewayPaymentId: { $type: 'string' } } });
+    await db.collection('payments').createIndex({ order: 1, createdAt: -1 }, { name: 'order_1_createdAt_-1' });
     await db.collection('pizzas').createIndex({ name: 1 }, { name: 'name_1', unique: true });
     await db.collection('pizzas').createIndex({ isActive: 1, basePrice: 1 }, { name: 'isActive_1_basePrice_1' });
     await db.collection('ingredients').createIndex({ name: 1, category: 1 }, { name: 'name_1_category_1', unique: true });

@@ -11,12 +11,22 @@ const PAYMENT_VERIFICATION_STATUSES = Object.freeze([
   'failed',
   'refunded',
 ]);
+const RECONCILIATION_STATUSES = Object.freeze([
+  'none',
+  'late_payment_refund_required',
+  'duplicate_payment_refund_required',
+  'payment_state_uncertain',
+  'resolved',
+]);
+const MAX_PROCESSED_WEBHOOK_EVENTS = 50;
 
 function isNonNegativeInteger(value) {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
 // Security invariant: Never store raw card numbers, expiry dates, CVV, or bank secrets.
+// Replay-protection note: True replay protection relies on transactional conditional updates
+// plus unique { gateway, gatewayPaymentId }, NOT on a non-unique lookup index.
 const paymentSchema = new Schema(
   {
     order: {
@@ -97,6 +107,70 @@ const paymentSchema = new Schema(
       type: Date,
       default: null,
     },
+    // Additive Phase 05 reconciliation & bounded webhook audit fields
+    processedWebhookEventIds: {
+      type: [
+        {
+          type: String,
+          trim: true,
+          maxlength: [128, 'Webhook event identifier cannot exceed 128 characters.'],
+        },
+      ],
+      default: [],
+      validate: {
+        validator(ids) {
+          if (!Array.isArray(ids)) return false;
+          if (ids.length > MAX_PROCESSED_WEBHOOK_EVENTS) return false;
+          return new Set(ids).size === ids.length;
+        },
+        message: `processedWebhookEventIds must contain at most ${MAX_PROCESSED_WEBHOOK_EVENTS} unique identifiers.`,
+      },
+    },
+    failureCode: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [80, 'Failure code cannot exceed 80 characters.'],
+    },
+    failureReason: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [300, 'Failure reason cannot exceed 300 characters.'],
+    },
+    refundId: {
+      type: String,
+      trim: true,
+      default: null,
+      maxlength: [128, 'Refund identifier cannot exceed 128 characters.'],
+    },
+    refundAmount: {
+      type: Number,
+      default: 0,
+      min: [0, 'Refund amount cannot be negative.'],
+      validate: [
+        {
+          validator: isNonNegativeInteger,
+          message: 'Refund amount must be a non-negative integer in minor currency units.',
+        },
+        {
+          validator: function refundDoesNotExceedAmount(value) {
+            if (typeof this.amount !== 'number') return true;
+            return value <= this.amount;
+          },
+          message: 'Refund amount cannot exceed the original payment amount.',
+        },
+      ],
+    },
+    reconciliationStatus: {
+      type: String,
+      required: true,
+      enum: {
+        values: RECONCILIATION_STATUSES,
+        message: 'Invalid payment reconciliation status.',
+      },
+      default: 'none',
+    },
   },
   {
     timestamps: true,
@@ -113,9 +187,13 @@ paymentSchema.index(
   }
 );
 paymentSchema.index({ order: 1, createdAt: -1 });
+// Additive Phase 05 index #2: Admin payment queue & reconciliation alert filtering.
+paymentSchema.index({ verificationStatus: 1, reconciliationStatus: 1, createdAt: -1 });
 
 const Payment = mongoose.models.Payment || mongoose.model('Payment', paymentSchema);
 Payment.GATEWAYS = PAYMENT_GATEWAYS;
 Payment.VERIFICATION_STATUSES = PAYMENT_VERIFICATION_STATUSES;
+Payment.RECONCILIATION_STATUSES = RECONCILIATION_STATUSES;
+Payment.MAX_PROCESSED_WEBHOOK_EVENTS = MAX_PROCESSED_WEBHOOK_EVENTS;
 
 module.exports = Payment;
