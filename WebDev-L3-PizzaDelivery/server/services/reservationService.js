@@ -403,15 +403,255 @@ function createReservationService({
   }
 
   /**
-   * Internal transactional consumption operation — callable ONLY by a trusted verified-payment
-   * workflow (never exposed as a fake-payment runtime endpoint).
+   * Session-aware atomic consumption helper (allows paymentService to finalize Payment,
+   * Order, Reservation, Ingredient, and StockMovement inside ONE single MongoDB transaction
+   * with zero nested transactions).
    *
-   * Enforces Decision D-06 & consistent deadline checks:
-   * - If the order is already cancelled, its reservation is released, OR `now > order.paymentExpiresAt`
-   *   (even if the sweeper has not yet run), NEVER consumes stock or moves order to `order_received`.
-   *   Instead atomically releases any overdue active hold, cancels the order if unpaid, and flags
-   *   `reconciliationStatus: 'late_payment_refund_required'`.
+   * Unified Expiration Boundary Policy (Section 12):
+   * - Strictly BEFORE expiration (`now.getTime() < expiresAt.getTime()`) -> eligible to consume.
+   * - AT or AFTER expiration (`now.getTime() >= expiresAt.getTime()`) -> EXPIRED (late capture ->
+   *   `late_payment_refund_required`, matches sweeper query `expiresAt: { $lte: now }`).
    */
+  async function consumeReservationInSession({
+    session,
+    orderId,
+    paymentVerificationContext,
+    actorId = null,
+    now = new Date(),
+  }) {
+    if (
+      !paymentVerificationContext ||
+      paymentVerificationContext.verified !== true ||
+      paymentVerificationContext.trustedSource !== TRUSTED_PAYMENT_SOURCE ||
+      typeof paymentVerificationContext.gatewayPaymentId !== 'string' ||
+      paymentVerificationContext.gatewayPaymentId.trim().length < 3 ||
+      !Number.isInteger(paymentVerificationContext.verifiedAmount)
+    ) {
+      throw new AppError(
+        403,
+        'Reservation consumption requires a trusted verified-payment precondition.',
+        { code: 'PAYMENT_VERIFICATION_REQUIRED' }
+      );
+    }
+
+    const order = await OrderModel.findById(orderId).session(session);
+    if (!order) {
+      throw new AppError(404, 'Order not found.', { code: 'ORDER_NOT_FOUND' });
+    }
+
+    if (paymentVerificationContext.verifiedAmount !== order.totalAmount) {
+      throw new AppError(
+        409,
+        'Verified payment amount does not match authoritative order total.',
+        { code: 'AMOUNT_MISMATCH' }
+      );
+    }
+
+    const reservation = await ReservationModel.findOne({ order: order._id }).session(session);
+
+    // Idempotent replay: order already paid & reservation already consumed (or untracked order already paid).
+    if (
+      order.paymentStatus === 'paid' &&
+      order.fulfillmentStatus !== 'cancelled' &&
+      (!reservation || reservation.status === 'consumed')
+    ) {
+      return {
+        status: 'CONSUMED',
+        idempotentReplay: true,
+        latePaymentFlagged: false,
+        order: order.toObject(),
+        reservation: reservation ? reservation.toObject() : null,
+      };
+    }
+
+    // Unified exact-boundary check: `now >= expiresAt` is expired (aligned with sweeper `$lte`).
+    const isExpiredByOrderDeadline = Boolean(
+      order.paymentExpiresAt && now.getTime() >= new Date(order.paymentExpiresAt).getTime()
+    );
+    const isExpiredByReservationDeadline = Boolean(
+      reservation && reservation.expiresAt && now.getTime() >= new Date(reservation.expiresAt).getTime()
+    );
+    const isCancelledOrReleased =
+      order.fulfillmentStatus === 'cancelled' ||
+      (reservation && reservation.status === 'released');
+
+    // Decision D-06: Late payment at/after expiration or cancellation -> NEVER enter kitchen or resurrect!
+    if (isCancelledOrReleased || isExpiredByOrderDeadline || isExpiredByReservationDeadline) {
+      let updatedRes = reservation;
+
+      if (reservation && reservation.status === 'active') {
+        const releaseRes = await releaseReservationInSession({
+          session,
+          orderId: order._id,
+          reason: 'late_payment_after_expiration_release',
+          markPaymentFailed: false,
+          actorId,
+          now,
+        });
+        updatedRes = releaseRes.reservation;
+      }
+
+      const freshOrder = await OrderModel.findById(order._id).session(session);
+      freshOrder.paymentStatus = 'paid';
+      freshOrder.fulfillmentStatus = 'cancelled';
+      freshOrder.cancelledAt = freshOrder.cancelledAt || now;
+      freshOrder.cancellationReason =
+        freshOrder.cancellationReason || 'Payment arrived after reservation expiration';
+      freshOrder.reconciliationStatus = 'late_payment_refund_required';
+      freshOrder.statusHistory.push({
+        fulfillmentStatus: 'cancelled',
+        paymentStatus: 'paid',
+        changedBy: actorId || null,
+        note: 'Late verified payment received after expiration/cancellation; flagged for refund reconciliation.',
+        changedAt: now,
+      });
+      await freshOrder.save({ session });
+
+      return {
+        status: 'LATE_PAYMENT_REFUND_REQUIRED',
+        idempotentReplay: false,
+        latePaymentFlagged: true,
+        order: freshOrder.toObject(),
+        reservation: updatedRes
+          ? typeof updatedRes.toObject === 'function'
+            ? updatedRes.toObject()
+            : updatedRes
+          : null,
+      };
+    }
+
+    // Guard: only unpaid awaiting_payment orders may transition to paid / order_received
+    if (order.fulfillmentStatus !== 'awaiting_payment') {
+      throw new AppError(
+        409,
+        `Cannot consume reservation for order in fulfillmentStatus "${order.fulfillmentStatus}".`,
+        { code: 'INVALID_ORDER_TRANSITION' }
+      );
+    }
+
+    let updatedReservation = reservation;
+    if (reservation) {
+      const transitioned = await ReservationModel.findOneAndUpdate(
+        {
+          _id: reservation._id,
+          order: order._id,
+          status: 'active',
+          expiresAt: { $gt: now },
+        },
+        {
+          $set: {
+            status: 'consumed',
+            consumedAt: now,
+          },
+        },
+        { returnDocument: 'after', session }
+      );
+
+      if (!transitioned) {
+        throw new AppError(
+          409,
+          'Reservation could not be consumed because it is no longer active or has expired.',
+          { code: 'RESERVATION_CONFLICT' }
+        );
+      }
+
+      updatedReservation = transitioned;
+
+      const sortedItems = [...transitioned.items].sort((a, b) =>
+        String(a.ingredient) < String(b.ingredient) ? -1 : 1
+      );
+
+      for (const item of sortedItems) {
+        const ingId = String(item.ingredient);
+        const qty = item.quantity;
+
+        const updatedIng = await IngredientModel.findOneAndUpdate(
+          {
+            _id: item.ingredient,
+            availableStock: { $gte: qty },
+            reservedStock: { $gte: qty },
+          },
+          {
+            $inc: {
+              availableStock: -qty,
+              reservedStock: -qty,
+            },
+          },
+          { returnDocument: 'after', session }
+        );
+
+        if (!updatedIng) {
+          throw new AppError(
+            500,
+            'Inventory invariant violation while consuming reservation.',
+            { code: 'INVENTORY_INVARIANT_ERROR' }
+          );
+        }
+
+        const nextAlert = IngredientBase.computeStockAlertState(
+          updatedIng.availableStock,
+          updatedIng.reservedStock,
+          updatedIng.lowStockThreshold
+        );
+        if (updatedIng.stockAlertState !== nextAlert) {
+          await IngredientModel.updateOne(
+            { _id: updatedIng._id },
+            { $set: { stockAlertState: nextAlert } },
+            { session }
+          );
+        }
+
+        const idemKey = buildMovementKey('consume', order._id, ingId);
+        const existingMove = await StockMovementModel.findOne({ idempotencyKey: idemKey }).session(
+          session
+        );
+        if (!existingMove) {
+          await StockMovementModel.create(
+            [
+              {
+                ingredient: item.ingredient,
+                order: order._id,
+                movementType: 'consume',
+                quantity: qty,
+                actor: actorId || null,
+                reason: 'Order payment verified; reserved inventory consumed',
+                idempotencyKey: idemKey,
+              },
+            ],
+            { session }
+          );
+        }
+      }
+    }
+
+    order.paymentStatus = 'paid';
+    order.fulfillmentStatus = 'order_received';
+    order.statusHistory.push({
+      fulfillmentStatus: 'order_received',
+      paymentStatus: 'paid',
+      changedBy: actorId || null,
+      note: 'Verified payment confirmed; order received for kitchen fulfillment.',
+      changedAt: now,
+    });
+    await order.save({ session });
+
+    if (testHooks && typeof testHooks.afterConsumeBeforeCommit === 'function') {
+      await testHooks.afterConsumeBeforeCommit({
+        order,
+        reservation: updatedReservation,
+        session,
+      });
+    }
+
+    return {
+      status: 'CONSUMED',
+      idempotentReplay: false,
+      latePaymentFlagged: false,
+      order: order.toObject(),
+      reservation: updatedReservation ? updatedReservation.toObject() : null,
+    };
+  }
+
   async function consumeReservationForVerifiedPayment({
     orderId,
     paymentVerificationContext,
@@ -433,223 +673,15 @@ function createReservationService({
       );
     }
 
-    return runWithTransactionRetry(conn, async (session) => {
-      const order = await OrderModel.findById(orderId).session(session);
-      if (!order) {
-        throw new AppError(404, 'Order not found.', { code: 'ORDER_NOT_FOUND' });
-      }
-
-      if (paymentVerificationContext.verifiedAmount !== order.totalAmount) {
-        throw new AppError(
-          409,
-          'Verified payment amount does not match authoritative order total.',
-          { code: 'AMOUNT_MISMATCH' }
-        );
-      }
-
-      const reservation = await ReservationModel.findOne({ order: order._id }).session(session);
-
-      // Idempotent replay: order already paid & reservation already consumed (or untracked order already paid).
-      if (
-        order.paymentStatus === 'paid' &&
-        order.fulfillmentStatus !== 'cancelled' &&
-        (!reservation || reservation.status === 'consumed')
-      ) {
-        return {
-          status: 'CONSUMED',
-          idempotentReplay: true,
-          latePaymentFlagged: false,
-          order: order.toObject(),
-          reservation: reservation ? reservation.toObject() : null,
-        };
-      }
-
-      const isExpiredByOrderDeadline = Boolean(
-        order.paymentExpiresAt && now.getTime() > new Date(order.paymentExpiresAt).getTime()
-      );
-      const isExpiredByReservationDeadline = Boolean(
-        reservation && reservation.expiresAt && now.getTime() > new Date(reservation.expiresAt).getTime()
-      );
-      const isCancelledOrReleased =
-        order.fulfillmentStatus === 'cancelled' ||
-        (reservation && reservation.status === 'released');
-
-      // Decision D-06: Late payment after expiration or cancellation -> NEVER enter kitchen or resurrect!
-      if (isCancelledOrReleased || isExpiredByOrderDeadline || isExpiredByReservationDeadline) {
-        let updatedRes = reservation;
-
-        if (reservation && reservation.status === 'active') {
-          const releaseRes = await releaseReservationInSession({
-            session,
-            orderId: order._id,
-            reason: 'late_payment_after_expiration_release',
-            markPaymentFailed: false,
-            actorId,
-            now,
-          });
-          updatedRes = releaseRes.reservation;
-        }
-
-        const freshOrder = await OrderModel.findById(order._id).session(session);
-        freshOrder.paymentStatus = 'paid';
-        freshOrder.fulfillmentStatus = 'cancelled';
-        freshOrder.cancelledAt = freshOrder.cancelledAt || now;
-        freshOrder.cancellationReason =
-          freshOrder.cancellationReason || 'Payment arrived after reservation expiration';
-        freshOrder.reconciliationStatus = 'late_payment_refund_required';
-        freshOrder.statusHistory.push({
-          fulfillmentStatus: 'cancelled',
-          paymentStatus: 'paid',
-          changedBy: actorId || null,
-          note: 'Late verified payment received after expiration/cancellation; flagged for refund reconciliation.',
-          changedAt: now,
-        });
-        await freshOrder.save({ session });
-
-        return {
-          status: 'LATE_PAYMENT_REFUND_REQUIRED',
-          idempotentReplay: false,
-          latePaymentFlagged: true,
-          order: freshOrder.toObject(),
-          reservation: updatedRes
-            ? typeof updatedRes.toObject === 'function'
-              ? updatedRes.toObject()
-              : updatedRes
-            : null,
-        };
-      }
-
-      // Guard: only unpaid awaiting_payment orders may transition to paid / order_received
-      if (order.fulfillmentStatus !== 'awaiting_payment') {
-        throw new AppError(
-          409,
-          `Cannot consume reservation for order in fulfillmentStatus "${order.fulfillmentStatus}".`,
-          { code: 'INVALID_ORDER_TRANSITION' }
-        );
-      }
-
-      let updatedReservation = reservation;
-      if (reservation) {
-        const transitioned = await ReservationModel.findOneAndUpdate(
-          {
-            _id: reservation._id,
-            order: order._id,
-            status: 'active',
-            expiresAt: { $gte: now },
-          },
-          {
-            $set: {
-              status: 'consumed',
-              consumedAt: now,
-            },
-          },
-          { returnDocument: 'after', session }
-        );
-
-        if (!transitioned) {
-          throw new AppError(
-            409,
-            'Reservation could not be consumed because it is no longer active or has expired.',
-            { code: 'RESERVATION_CONFLICT' }
-          );
-        }
-
-        updatedReservation = transitioned;
-
-        const sortedItems = [...transitioned.items].sort((a, b) =>
-          String(a.ingredient) < String(b.ingredient) ? -1 : 1
-        );
-
-        for (const item of sortedItems) {
-          const ingId = String(item.ingredient);
-          const qty = item.quantity;
-
-          const updatedIng = await IngredientModel.findOneAndUpdate(
-            {
-              _id: item.ingredient,
-              availableStock: { $gte: qty },
-              reservedStock: { $gte: qty },
-            },
-            {
-              $inc: {
-                availableStock: -qty,
-                reservedStock: -qty,
-              },
-            },
-            { returnDocument: 'after', session }
-          );
-
-          if (!updatedIng) {
-            throw new AppError(
-              500,
-              'Inventory invariant violation while consuming reservation.',
-              { code: 'INVENTORY_INVARIANT_ERROR' }
-            );
-          }
-
-          const nextAlert = IngredientBase.computeStockAlertState(
-            updatedIng.availableStock,
-            updatedIng.reservedStock,
-            updatedIng.lowStockThreshold
-          );
-          if (updatedIng.stockAlertState !== nextAlert) {
-            await IngredientModel.updateOne(
-              { _id: updatedIng._id },
-              { $set: { stockAlertState: nextAlert } },
-              { session }
-            );
-          }
-
-          const idemKey = buildMovementKey('consume', order._id, ingId);
-          const existingMove = await StockMovementModel.findOne({ idempotencyKey: idemKey }).session(
-            session
-          );
-          if (!existingMove) {
-            await StockMovementModel.create(
-              [
-                {
-                  ingredient: item.ingredient,
-                  order: order._id,
-                  movementType: 'consume',
-                  quantity: qty,
-                  actor: actorId || null,
-                  reason: 'Order payment verified; reserved inventory consumed',
-                  idempotencyKey: idemKey,
-                },
-              ],
-              { session }
-            );
-          }
-        }
-      }
-
-      order.paymentStatus = 'paid';
-      order.fulfillmentStatus = 'order_received';
-      order.statusHistory.push({
-        fulfillmentStatus: 'order_received',
-        paymentStatus: 'paid',
-        changedBy: actorId || null,
-        note: 'Verified payment confirmed; order received for kitchen fulfillment.',
-        changedAt: now,
-      });
-      await order.save({ session });
-
-      if (testHooks && typeof testHooks.afterConsumeBeforeCommit === 'function') {
-        await testHooks.afterConsumeBeforeCommit({
-          order,
-          reservation: updatedReservation,
-          session,
-        });
-      }
-
-      return {
-        status: 'CONSUMED',
-        idempotentReplay: false,
-        latePaymentFlagged: false,
-        order: order.toObject(),
-        reservation: updatedReservation ? updatedReservation.toObject() : null,
-      };
-    });
+    return runWithTransactionRetry(conn, (session) =>
+      consumeReservationInSession({
+        session,
+        orderId,
+        paymentVerificationContext,
+        actorId,
+        now,
+      })
+    );
   }
 
   /**
@@ -847,6 +879,8 @@ function createReservationService({
   return {
     aggregateCartIngredientRequirements,
     reserveIngredientsInSession,
+    consumeReservationInSession,
+    releaseReservationInSession,
     consumeReservationForVerifiedPayment,
     releaseReservationForOrder,
     sweepExpiredUnpaidOrders,

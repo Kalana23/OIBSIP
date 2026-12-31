@@ -18,7 +18,48 @@ const RECONCILIATION_STATUSES = Object.freeze([
   'payment_state_uncertain',
   'resolved',
 ]);
+const REFUND_STATUSES = Object.freeze(['none', 'pending', 'processed', 'failed']);
 const MAX_PROCESSED_WEBHOOK_EVENTS = 50;
+const MAX_SECONDARY_CAPTURED_PAYMENTS = 10;
+
+const secondaryCaptureSchema = new Schema(
+  {
+    paymentId: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: [128, 'Secondary capture paymentId cannot exceed 128 characters.'],
+    },
+    amount: {
+      type: Number,
+      required: true,
+      min: [0, 'Secondary capture amount cannot be negative.'],
+      validate: {
+        validator: isNonNegativeInteger,
+        message: 'Secondary capture amount must be a non-negative integer in minor units.',
+      },
+    },
+    currency: {
+      type: String,
+      required: true,
+      trim: true,
+      uppercase: true,
+      match: [CURRENCY_REGEX, 'Currency must be a valid 3-letter ISO 4217 code.'],
+    },
+    detectedAt: {
+      type: Date,
+      required: true,
+      default: Date.now,
+    },
+    source: {
+      type: String,
+      trim: true,
+      default: 'webhook',
+      maxlength: [40, 'Source label cannot exceed 40 characters.'],
+    },
+  },
+  { _id: false }
+);
 
 function isNonNegativeInteger(value) {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
@@ -144,6 +185,15 @@ const paymentSchema = new Schema(
       default: null,
       maxlength: [128, 'Refund identifier cannot exceed 128 characters.'],
     },
+    refundStatus: {
+      type: String,
+      required: true,
+      enum: {
+        values: REFUND_STATUSES,
+        message: 'Invalid refund status.',
+      },
+      default: 'none',
+    },
     refundAmount: {
       type: Number,
       default: 0,
@@ -161,6 +211,19 @@ const paymentSchema = new Schema(
           message: 'Refund amount cannot exceed the original payment amount.',
         },
       ],
+    },
+    secondaryCapturedPaymentIds: {
+      type: [secondaryCaptureSchema],
+      default: [],
+      validate: {
+        validator(entries) {
+          if (!Array.isArray(entries)) return false;
+          if (entries.length > MAX_SECONDARY_CAPTURED_PAYMENTS) return false;
+          const ids = entries.map((e) => e && e.paymentId).filter(Boolean);
+          return new Set(ids).size === ids.length;
+        },
+        message: `secondaryCapturedPaymentIds must contain at most ${MAX_SECONDARY_CAPTURED_PAYMENTS} unique payment entries.`,
+      },
     },
     reconciliationStatus: {
       type: String,
@@ -194,6 +257,8 @@ const Payment = mongoose.models.Payment || mongoose.model('Payment', paymentSche
 Payment.GATEWAYS = PAYMENT_GATEWAYS;
 Payment.VERIFICATION_STATUSES = PAYMENT_VERIFICATION_STATUSES;
 Payment.RECONCILIATION_STATUSES = RECONCILIATION_STATUSES;
+Payment.REFUND_STATUSES = REFUND_STATUSES;
 Payment.MAX_PROCESSED_WEBHOOK_EVENTS = MAX_PROCESSED_WEBHOOK_EVENTS;
+Payment.MAX_SECONDARY_CAPTURED_PAYMENTS = MAX_SECONDARY_CAPTURED_PAYMENTS;
 
 module.exports = Payment;

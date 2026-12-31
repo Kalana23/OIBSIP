@@ -41,6 +41,8 @@ function createAuthRateLimiters(overrides = {}) {
   const adminReadMax = overrides.adminReadMax || 180;
   const adminWriteWindowMs = overrides.adminWriteWindowMs || 15 * 60 * 1000;
   const adminWriteMax = overrides.adminWriteMax || 60;
+  const paymentWebhookWindowMs = overrides.paymentWebhookWindowMs || 5 * 60 * 1000;
+  const paymentWebhookMax = overrides.paymentWebhookMax || 200;
 
   return {
     registerLimiter: createJsonRateLimiter({
@@ -102,6 +104,11 @@ function createAuthRateLimiters(overrides = {}) {
       windowMs: adminWriteWindowMs,
       max: adminWriteMax,
       message: 'Too many admin modification requests. Please try again shortly.',
+    }),
+    paymentWebhookLimiter: createJsonRateLimiter({
+      windowMs: paymentWebhookWindowMs,
+      max: paymentWebhookMax,
+      message: 'Too many payment webhook requests. Please retry shortly.',
     }),
   };
 }

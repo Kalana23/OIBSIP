@@ -4,7 +4,7 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node --test tests/models.offline.test.js tests/models.integration.test.js tests/auth.integration.test.js tests/emailVerification.integration.test.js tests/smtpSafety.test.js tests/passwordReset.integration.test.js tests/session.integration.test.js tests/provisionAuthSchema.integration.test.js tests/liveAuthEmailQa.integration.test.js tests/atlasCloudProfile.test.js tests/catalogFoundation.test.js tests/catalogApi.integration.test.js tests/builderApi.integration.test.js tests/adminCatalog.integration.test.js tests/step21AtlasTooling.integration.test.js tests/commerceReservation.integration.test.js",
+    "test": "node --test tests/models.offline.test.js tests/models.integration.test.js tests/auth.integration.test.js tests/emailVerification.integration.test.js tests/smtpSafety.test.js tests/passwordReset.integration.test.js tests/session.integration.test.js tests/provisionAuthSchema.integration.test.js tests/liveAuthEmailQa.integration.test.js tests/atlasCloudProfile.test.js tests/catalogFoundation.test.js tests/catalogApi.integration.test.js tests/builderApi.integration.test.js tests/adminCatalog.integration.test.js tests/step21AtlasTooling.integration.test.js tests/commerceReservation.integration.test.js tests/paymentWebhook.integration.test.js",
     "test:offline": "node --test tests/models.offline.test.js",
     "test:integration": "node --test tests/models.integration.test.js",
     "test:auth": "node --test tests/auth.integration.test.js",
@@ -20,6 +20,7 @@
     "test:admin-catalog": "node --test tests/adminCatalog.integration.test.js",
     "test:step21-tooling": "node --test tests/step21AtlasTooling.integration.test.js",
     "test:step23-commerce": "node --test tests/commerceReservation.integration.test.js",
+    "test:step24-payment": "node --test tests/paymentWebhook.integration.test.js",
     "db:provision:auth": "node scripts/provisionAuthSchema.js",
     "db:provision:auth:dry-run": "node scripts/provisionAuthSchema.js --dry-run",
     "db:provision:all:spec": "node scripts/provisionAllSchema.js --spec-only",

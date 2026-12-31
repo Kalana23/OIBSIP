@@ -3,12 +3,16 @@ const cors = require('cors');
 const { pingDatabase } = require('./config/db');
 const { loadAuthConfig } = require('./config/auth');
 const { loadEmailConfig } = require('./config/email');
+const { loadPaymentConfig } = require('./config/payment');
 const UserDefaultModel = require('./models/User');
 const AuthTokenDefaultModel = require('./models/AuthToken');
 const AuthSessionDefaultModel = require('./models/AuthSession');
 const PizzaDefaultModel = require('./models/Pizza');
 const IngredientDefaultModel = require('./models/Ingredient');
 const StockMovementDefaultModel = require('./models/StockMovement');
+const OrderDefaultModel = require('./models/Order');
+const PaymentDefaultModel = require('./models/Payment');
+const ReservationDefaultModel = require('./models/Reservation');
 const { createEmailService } = require('./services/emailService');
 const { createBoundedEmailDispatcher } = require('./utils/emailDispatcher');
 const { createAuthService } = require('./services/authService');
@@ -29,6 +33,11 @@ const { createInventoryService } = require('./services/inventoryService');
 const { createAdminCatalogController } = require('./controllers/adminCatalogController');
 const { createInventoryController } = require('./controllers/inventoryController');
 const { createAdminCatalogRouter } = require('./routes/adminCatalogRoutes');
+const { createReservationService } = require('./services/reservationService');
+const { createPaymentService } = require('./services/paymentService');
+const { createWebhookService } = require('./services/webhookService');
+const { createWebhookController } = require('./controllers/webhookController');
+const { createWebhookRouter } = require('./routes/webhookRoutes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173'];
@@ -37,6 +46,7 @@ function createApp(options = {}) {
   const app = express();
   const authConfig = options.authConfig || loadAuthConfig();
   const emailConfig = options.emailConfig || loadEmailConfig();
+  const paymentConfig = options.paymentConfig || loadPaymentConfig();
   const UserModel = (options.models && options.models.User) || UserDefaultModel;
   const AuthTokenModel = (options.models && options.models.AuthToken) || AuthTokenDefaultModel;
   const AuthSessionModel =
@@ -45,13 +55,60 @@ function createApp(options = {}) {
   const IngredientModel = (options.models && options.models.Ingredient) || IngredientDefaultModel;
   const StockMovementModel =
     (options.models && options.models.StockMovement) || StockMovementDefaultModel;
+  const OrderModel = (options.models && options.models.Order) || OrderDefaultModel;
+  const PaymentModel = (options.models && options.models.Payment) || PaymentDefaultModel;
+  const ReservationModel =
+    (options.models && options.models.Reservation) || ReservationDefaultModel;
   const pingDb = options.pingDb || pingDatabase;
   const allowedOrigins =
     (authConfig && Array.isArray(authConfig.corsAllowedOrigins) && authConfig.corsAllowedOrigins.length > 0
       ? [...authConfig.corsAllowedOrigins]
       : DEFAULT_ALLOWED_ORIGINS);
+  const rateLimiters = createAuthRateLimiters(options.rateLimitConfig);
 
   app.disable('x-powered-by');
+
+  // Raw-body payment webhook route MUST be mounted BEFORE global express.json() and rejectNoSqlInjection
+  // so HMAC-SHA256 verification operates on exact wire bytes without JSON re-serialization.
+  const reservationService =
+    options.reservationService ||
+    createReservationService({
+      OrderModel,
+      IngredientModel,
+      ReservationModel,
+      StockMovementModel,
+      PaymentModel,
+      testHooks: options.testHooks || null,
+    });
+  const paymentService =
+    options.paymentService ||
+    createPaymentService({
+      OrderModel,
+      PaymentModel,
+      ReservationModel,
+      IngredientModel,
+      StockMovementModel,
+      reservationService,
+      paymentConfig,
+      gatewayAdapter: options.paymentGatewayAdapter || null,
+      httpClient: options.paymentHttpClient || null,
+      testHooks: options.testHooks || null,
+    });
+  const webhookService =
+    options.webhookService ||
+    createWebhookService({
+      paymentService,
+      PaymentModel,
+      paymentConfig,
+    });
+  const webhookController = createWebhookController({ webhookService });
+  const webhookRouter = createWebhookRouter({
+    webhookController,
+    paymentWebhookLimiter: rateLimiters.paymentWebhookLimiter,
+    maxBytes: paymentConfig.webhookMaxBytes,
+  });
+  app.use('/api/webhooks', webhookRouter);
+
   app.use(
     cors({
       origin: allowedOrigins,
@@ -136,7 +193,6 @@ function createApp(options = {}) {
   });
   const authController = createAuthController({ authService, authConfig });
   const authMiddleware = createAuthMiddleware({ UserModel, AuthSessionModel, authConfig });
-  const rateLimiters = createAuthRateLimiters(options.rateLimitConfig);
   const csrfProtection = createCsrfProtection(allowedOrigins);
   const authRouter = createAuthRouter({
     authController,
