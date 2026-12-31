@@ -22,6 +22,27 @@ const APPROVED_CATALOG_MODELS = Object.freeze([
 
 const EXPECTED_ATLAS_HOST = 'pizzarushcluster.9hsb7kf.mongodb.net';
 const EXPECTED_ATLAS_DB = 'pizza_rush';
+const REQUIRED_ALL_COLLECTIONS = Object.freeze([
+  'users',
+  'authtokens',
+  'authsessions',
+  'pizzas',
+  'ingredients',
+  'orders',
+  'payments',
+  'reservations',
+  'stockmovements',
+]);
+
+// Strictly allowlisted 4 additive catalog indexes for live Atlas Step 21 activation.
+const APPROVED_ADDITIVE_ATLAS_INDEXES = Object.freeze(
+  new Set([
+    'pizzas.category_1_isActive_1',
+    'pizzas.featured_1_isActive_1',
+    'pizzas.slug_1',
+    'ingredients.slug_1',
+  ])
+);
 
 function normalizeSchemaIndexes(model) {
   return model.schema.indexes().map(([keys, opts]) => {
@@ -90,6 +111,7 @@ function parseCliArgs(argv = process.argv.slice(2)) {
   let hasApply = false;
   let hasSpecOnly = false;
   let atlasDryRun = false;
+  let atlasApply = false;
   let uri = null;
   let expectedDbName = null;
 
@@ -103,6 +125,8 @@ function parseCliArgs(argv = process.argv.slice(2)) {
       hasSpecOnly = true;
     } else if (arg === '--atlas-dry-run') {
       atlasDryRun = true;
+    } else if (arg === '--atlas-apply') {
+      atlasApply = true;
     } else if (arg === '--uri' && i + 1 < args.length) {
       uri = String(args[i + 1]).trim();
       i += 1;
@@ -122,9 +146,35 @@ function parseCliArgs(argv = process.argv.slice(2)) {
       'Safety guard: --atlas-dry-run is strictly read-only and cannot be combined with --apply.'
     );
   }
+  if (atlasDryRun && atlasApply) {
+    throw new Error(
+      'Contradictory arguments: cannot combine --atlas-dry-run and --atlas-apply.'
+    );
+  }
+  if (hasDryRun && atlasApply) {
+    throw new Error('Contradictory arguments: cannot combine --dry-run and --atlas-apply.');
+  }
+  if (hasApply && atlasApply) {
+    throw new Error('Contradictory arguments: cannot combine local --apply and --atlas-apply.');
+  }
+  if (hasSpecOnly && (hasApply || atlasDryRun || atlasApply)) {
+    throw new Error(
+      'Contradictory arguments: --spec-only cannot be combined with database target flags.'
+    );
+  }
+  if ((atlasDryRun || atlasApply) && uri) {
+    throw new Error(
+      'Safety guard: Atlas modes must read ATLAS_MONGODB_URI privately from server/.env.atlas and cannot accept --uri on CLI.'
+    );
+  }
 
-  const mode = hasSpecOnly ? 'spec-only' : hasApply ? 'apply' : 'dry-run';
-  return { mode, atlasDryRun, uri, expectedDbName };
+  const mode = hasSpecOnly
+    ? 'spec-only'
+    : atlasApply || hasApply
+      ? 'apply'
+      : 'dry-run';
+
+  return { mode, atlasDryRun, atlasApply, uri, expectedDbName };
 }
 
 function assertReservationNoTtlInvariant(specList = APPROVED_CATALOG_SCHEMA_SPEC) {
@@ -137,7 +187,13 @@ function assertReservationNoTtlInvariant(specList = APPROVED_CATALOG_SCHEMA_SPEC
   }
 }
 
-function validateTargetUri({ uri, mode, atlasDryRun, expectedDbName }) {
+function validateTargetUri({
+  uri,
+  mode,
+  atlasDryRun = false,
+  atlasApply = false,
+  expectedDbName = null,
+}) {
   const trimmed = String(uri || '').trim();
   if (!trimmed || trimmed.includes('<')) {
     throw new Error('Target MongoDB URI is missing or contains placeholders. Failing closed.');
@@ -160,8 +216,8 @@ function validateTargetUri({ uri, mode, atlasDryRun, expectedDbName }) {
     parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '::1';
 
   if (atlasDryRun) {
-    if (mode !== 'dry-run') {
-      throw new Error('Atlas mode in Step 16 is strictly read-only (--dry-run only).');
+    if (mode !== 'dry-run' || atlasApply) {
+      throw new Error('Atlas dry-run mode is strictly read-only (--atlas-dry-run only).');
     }
     if (!isSrv || parsed.hostname !== EXPECTED_ATLAS_HOST || dbFromUri !== EXPECTED_ATLAS_DB) {
       throw new Error(
@@ -171,10 +227,27 @@ function validateTargetUri({ uri, mode, atlasDryRun, expectedDbName }) {
     return { uri: trimmed, dbName: dbFromUri, targetType: 'dedicated-atlas-readonly' };
   }
 
+  if (atlasApply) {
+    if (mode !== 'apply') {
+      throw new Error('Invalid mode for --atlas-apply. Failing closed.');
+    }
+    if (!isSrv || parsed.hostname !== EXPECTED_ATLAS_HOST || dbFromUri !== EXPECTED_ATLAS_DB) {
+      throw new Error(
+        `Refusing Atlas apply on unexpected target (expected dedicated PizzaRushCluster / ${EXPECTED_ATLAS_DB}).`
+      );
+    }
+    if (expectedDbName && expectedDbName !== EXPECTED_ATLAS_DB) {
+      throw new Error(
+        `Database target mismatch: expected "${EXPECTED_ATLAS_DB}", got "${expectedDbName}".`
+      );
+    }
+    return { uri: trimmed, dbName: dbFromUri, targetType: 'dedicated-atlas-apply' };
+  }
+
   // Non-atlas mode: strictly loopback-only; refuse Atlas SRV or remote hosts.
   if (isSrv || !isLoopback) {
     throw new Error(
-      'Refusing non-local or Atlas URI without explicit read-only --atlas-dry-run mode. Live Atlas writes are blocked.'
+      'Refusing non-local or Atlas URI without explicit Atlas mode (--atlas-dry-run or --atlas-apply). Live Atlas writes are blocked.'
     );
   }
 
@@ -193,11 +266,35 @@ function validateTargetUri({ uri, mode, atlasDryRun, expectedDbName }) {
   return { uri: trimmed, dbName: dbFromUri, targetType: 'local-loopback' };
 }
 
+function loadPrivateAtlasUri(atlasEnvPath = path.resolve(__dirname, '../.env.atlas')) {
+  if (!fs.existsSync(atlasEnvPath)) {
+    throw new Error('server/.env.atlas not found. Failing closed without local fallback.');
+  }
+  const parsed = dotenv.parse(fs.readFileSync(atlasEnvPath, 'utf8'));
+  const rawUri = String(parsed.ATLAS_MONGODB_URI || '').trim();
+  if (!rawUri || rawUri.includes('<')) {
+    throw new Error('ATLAS_MONGODB_URI in server/.env.atlas is missing or contains placeholders.');
+  }
+  return rawUri;
+}
+
+async function countAllDatabaseIndexes(db) {
+  const cols = await db.listCollections({}, { nameOnly: true }).toArray();
+  let total = 0;
+  for (const c of cols) {
+    const idxList = await db.collection(c.name).listIndexes().toArray();
+    total += idxList.length;
+  }
+  return { collectionCount: cols.length, totalIndexes: total };
+}
+
 async function runProvisionCatalogSchema({
   mode = 'dry-run',
   atlasDryRun = false,
+  atlasApply = false,
   uri = null,
   expectedDbName = null,
+  atlasEnvPath = path.resolve(__dirname, '../.env.atlas'),
 } = {}) {
   assertReservationNoTtlInvariant();
 
@@ -221,34 +318,33 @@ async function runProvisionCatalogSchema({
     };
   }
 
-  let resolvedUri = uri || process.env.CATALOG_MONGODB_URI || '';
-  if (atlasDryRun && !resolvedUri) {
-    const atlasEnvPath = path.resolve(__dirname, '../.env.atlas');
-    if (!fs.existsSync(atlasEnvPath)) {
-      throw new Error('server/.env.atlas not found for --atlas-dry-run.');
-    }
-    const parsed = dotenv.parse(fs.readFileSync(atlasEnvPath, 'utf8'));
-    resolvedUri = String(parsed.ATLAS_MONGODB_URI || '').trim();
+  const isAtlas = Boolean(atlasDryRun || atlasApply);
+  let resolvedUri = uri || '';
+  if (isAtlas) {
+    resolvedUri = resolvedUri || loadPrivateAtlasUri(atlasEnvPath);
+  } else {
+    resolvedUri = resolvedUri || process.env.CATALOG_MONGODB_URI || '';
   }
 
   const target = validateTargetUri({
     uri: resolvedUri,
     mode,
     atlasDryRun,
+    atlasApply,
     expectedDbName,
   });
 
-  if (atlasDryRun) {
+  if (isAtlas) {
     ensureSrvDnsResolvers(target.uri);
   }
 
   const conn = await mongoose
     .createConnection(target.uri, {
-      serverSelectionTimeoutMS: 8000,
-      connectTimeoutMS: 8000,
+      serverSelectionTimeoutMS: 10000,
+      connectTimeoutMS: 10000,
       autoCreate: false,
       autoIndex: false,
-      ...(atlasDryRun ? { tls: true, tlsAllowInvalidCertificates: false } : {}),
+      ...(isAtlas ? { tls: true, tlsAllowInvalidCertificates: false } : {}),
     })
     .asPromise();
 
@@ -258,6 +354,7 @@ async function runProvisionCatalogSchema({
     }
 
     const db = conn.db;
+    const beforeTotals = await countAllDatabaseIndexes(db);
     const existingCols = new Set(
       (await db.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name)
     );
@@ -265,6 +362,15 @@ async function runProvisionCatalogSchema({
     const plan = [];
     const conflicts = [];
     let reservationHasTtl = false;
+
+    if (target.targetType === 'dedicated-atlas-apply') {
+      const missingCoreCols = REQUIRED_ALL_COLLECTIONS.filter((c) => !existingCols.has(c));
+      if (missingCoreCols.length > 0) {
+        conflicts.push(
+          `Expected all 9 provisioned collections on Atlas before additive catalog indexing; missing: ${missingCoreCols.join(', ')}`
+        );
+      }
+    }
 
     for (const spec of APPROVED_CATALOG_SCHEMA_SPEC) {
       const colExists = existingCols.has(spec.collectionName);
@@ -287,7 +393,17 @@ async function runProvisionCatalogSchema({
       for (const expIdx of spec.indexes) {
         const found = actualByName.get(expIdx.name);
         if (!found) {
-          missingIndexes.push(expIdx.name);
+          const fullName = `${spec.collectionName}.${expIdx.name}`;
+          if (
+            target.targetType === 'dedicated-atlas-apply' &&
+            !APPROVED_ADDITIVE_ATLAS_INDEXES.has(fullName)
+          ) {
+            conflicts.push(
+              `Unexpected missing baseline index on live Atlas (${fullName}); refusing automatic creation outside approved 4 additive indexes.`
+            );
+          } else {
+            missingIndexes.push(expIdx.name);
+          }
         } else {
           const cmp = compareIndex(expIdx, found);
           if (cmp === 'EXISTS_AND_MATCHES') {
@@ -315,6 +431,7 @@ async function runProvisionCatalogSchema({
         database: conn.name,
         appliedWrites: false,
         reservationHasTtl,
+        databaseTotalsBefore: beforeTotals,
         conflicts,
         plan,
       };
@@ -323,15 +440,24 @@ async function runProvisionCatalogSchema({
     let appliedWrites = false;
     const createdCollections = [];
     const createdIndexes = [];
+    const skippedIndexes = [];
 
     if (mode === 'apply') {
-      // Extra defense-in-depth: never allow writes in Atlas read-only mode.
-      if (atlasDryRun || target.targetType !== 'local-loopback') {
-        throw new Error('Safety violation: refusing apply mode on non-local target.');
+      if (
+        atlasDryRun ||
+        (target.targetType !== 'local-loopback' &&
+          target.targetType !== 'dedicated-atlas-apply')
+      ) {
+        throw new Error('Safety violation: refusing apply mode on unauthorized target.');
       }
 
       for (const spec of APPROVED_CATALOG_SCHEMA_SPEC) {
         if (!existingCols.has(spec.collectionName)) {
+          if (target.targetType === 'dedicated-atlas-apply') {
+            throw new Error(
+              `Refusing to create collection "${spec.collectionName}" during additive index step.`
+            );
+          }
           await db.createCollection(spec.collectionName);
           createdCollections.push(spec.collectionName);
           appliedWrites = true;
@@ -339,14 +465,25 @@ async function runProvisionCatalogSchema({
         const col = db.collection(spec.collectionName);
         const existingIdxNames = new Set((await col.listIndexes().toArray()).map((i) => i.name));
         for (const expIdx of spec.indexes) {
+          const fullName = `${spec.collectionName}.${expIdx.name}`;
           if (!existingIdxNames.has(expIdx.name)) {
+            if (
+              target.targetType === 'dedicated-atlas-apply' &&
+              !APPROVED_ADDITIVE_ATLAS_INDEXES.has(fullName)
+            ) {
+              throw new Error(`Refusing unapproved live Atlas index creation: ${fullName}`);
+            }
             await col.createIndex(expIdx.keys, { name: expIdx.name, ...expIdx.options });
-            createdIndexes.push(`${spec.collectionName}.${expIdx.name}`);
+            createdIndexes.push(fullName);
             appliedWrites = true;
+          } else {
+            skippedIndexes.push(fullName);
           }
         }
       }
     }
+
+    const afterTotals = await countAllDatabaseIndexes(db);
 
     return {
       status: 'PASS',
@@ -358,9 +495,12 @@ async function runProvisionCatalogSchema({
       expectedAppIndexes,
       expectedDefaultIdIndexes,
       totalExpectedIndexes: expectedAppIndexes + expectedDefaultIdIndexes,
+      databaseTotalsBefore: beforeTotals,
+      databaseTotalsAfter: afterTotals,
       reservationHasTtl: false,
       createdCollections,
       createdIndexes,
+      skippedIndexes,
       conflicts: [],
       plan,
     };
@@ -392,6 +532,9 @@ if (require.main === module) {
 }
 
 module.exports = {
+  EXPECTED_ATLAS_HOST,
+  EXPECTED_ATLAS_DB,
+  APPROVED_ADDITIVE_ATLAS_INDEXES,
   APPROVED_CATALOG_SCHEMA_SPEC,
   parseCliArgs,
   validateTargetUri,

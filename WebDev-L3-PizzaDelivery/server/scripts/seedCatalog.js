@@ -1,6 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const dotenv = require('dotenv');
 const mongoose = require('mongoose');
+const { ensureSrvDnsResolvers } = require('../config/db');
 
 // Strict non-automatic DDL guard.
 mongoose.set('autoCreate', false);
@@ -16,6 +18,8 @@ const {
   buildInitialRestockIdempotencyKey,
 } = require('../data/catalogSeedData');
 const {
+  EXPECTED_ATLAS_HOST,
+  EXPECTED_ATLAS_DB,
   APPROVED_CATALOG_SCHEMA_SPEC,
   sanitizeErrorText,
 } = require('./provisionCatalogSchema');
@@ -24,10 +28,24 @@ const CLIENT_IMAGES_DIR = path.resolve(__dirname, '../../client/src/assets/image
 const FORBIDDEN_LIVE_DB_NAMES = new Set(['pizza_rush', 'admin', 'local', 'config']);
 const SEED_RESTOCK_REASON = 'Initial Phase 04 catalog seed restock';
 
+const REQUIRED_ALL_ATLAS_COLLECTIONS = Object.freeze([
+  'users',
+  'authtokens',
+  'authsessions',
+  'pizzas',
+  'ingredients',
+  'orders',
+  'payments',
+  'reservations',
+  'stockmovements',
+]);
+
 function parseCliArgs(argv = process.argv.slice(2)) {
   const args = argv.filter((arg) => arg !== '--');
   let hasDryRun = false;
   let hasApply = false;
+  let atlasDryRun = false;
+  let atlasApply = false;
   let uri = null;
   let expectedDbName = null;
 
@@ -37,6 +55,10 @@ function parseCliArgs(argv = process.argv.slice(2)) {
       hasDryRun = true;
     } else if (arg === '--apply') {
       hasApply = true;
+    } else if (arg === '--atlas-dry-run') {
+      atlasDryRun = true;
+    } else if (arg === '--atlas-apply') {
+      atlasApply = true;
     } else if (arg === '--uri' && i + 1 < args.length) {
       uri = String(args[i + 1]).trim();
       i += 1;
@@ -51,24 +73,47 @@ function parseCliArgs(argv = process.argv.slice(2)) {
   if (hasDryRun && hasApply) {
     throw new Error('Contradictory arguments: cannot combine --dry-run and --apply.');
   }
+  if (atlasDryRun && hasApply) {
+    throw new Error(
+      'Safety guard: --atlas-dry-run is strictly read-only and cannot be combined with --apply.'
+    );
+  }
+  if (atlasDryRun && atlasApply) {
+    throw new Error(
+      'Contradictory arguments: cannot combine --atlas-dry-run and --atlas-apply.'
+    );
+  }
+  if (hasDryRun && atlasApply) {
+    throw new Error('Contradictory arguments: cannot combine --dry-run and --atlas-apply.');
+  }
+  if (hasApply && atlasApply) {
+    throw new Error('Contradictory arguments: cannot combine local --apply and --atlas-apply.');
+  }
+  if ((atlasDryRun || atlasApply) && uri) {
+    throw new Error(
+      'Safety guard: Atlas modes must read ATLAS_MONGODB_URI privately from server/.env.atlas and cannot accept --uri on CLI.'
+    );
+  }
 
   return {
-    mode: hasApply ? 'apply' : 'dry-run',
+    mode: atlasApply || hasApply ? 'apply' : 'dry-run',
+    atlasDryRun,
+    atlasApply,
     uri,
     expectedDbName,
   };
 }
 
-function validateSeedTargetUri({ uri, expectedDbName = null }) {
+function validateSeedTargetUri({
+  uri,
+  expectedDbName = null,
+  atlasDryRun = false,
+  atlasApply = false,
+}) {
   const trimmed = String(uri || '').trim();
   if (!trimmed || trimmed.includes('<')) {
     throw new Error(
       'Seed target MongoDB URI is required via --uri or SEED_MONGODB_URI. Failing closed.'
-    );
-  }
-  if (trimmed.startsWith('mongodb+srv://')) {
-    throw new Error(
-      'Safety guard: mongodb+srv:// Atlas targets are strictly forbidden for Step 16 catalog seeding.'
     );
   }
 
@@ -79,17 +124,43 @@ function validateSeedTargetUri({ uri, expectedDbName = null }) {
     throw new Error('Seed target MongoDB URI is not a valid URL. Failing closed.');
   }
 
+  const dbName = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+  if (!dbName) {
+    throw new Error('Seed target URI must specify an explicit database name. Failing closed.');
+  }
+
+  const isSrv = trimmed.startsWith('mongodb+srv://');
+
+  if (atlasDryRun || atlasApply) {
+    if (!isSrv || parsed.hostname !== EXPECTED_ATLAS_HOST || dbName !== EXPECTED_ATLAS_DB) {
+      throw new Error(
+        `Safety guard: refusing Atlas catalog seed on unexpected target (expected dedicated PizzaRushCluster / ${EXPECTED_ATLAS_DB}).`
+      );
+    }
+    if (expectedDbName && expectedDbName !== EXPECTED_ATLAS_DB) {
+      throw new Error(
+        `Database target mismatch: expected "${EXPECTED_ATLAS_DB}", got "${expectedDbName}".`
+      );
+    }
+    return {
+      uri: trimmed,
+      dbName,
+      targetType: atlasApply ? 'dedicated-atlas-apply' : 'dedicated-atlas-readonly',
+    };
+  }
+
+  if (isSrv) {
+    throw new Error(
+      'Safety guard: mongodb+srv:// Atlas targets are strictly forbidden without explicit --atlas-dry-run or --atlas-apply mode.'
+    );
+  }
+
   const isLoopback =
     parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '::1';
   if (!isLoopback) {
     throw new Error(
       `Safety guard: refusing non-loopback host "${parsed.hostname}". Only local loopback targets are permitted.`
     );
-  }
-
-  const dbName = parsed.pathname.replace(/^\/+/, '').split('/')[0];
-  if (!dbName) {
-    throw new Error('Seed target URI must specify an explicit database name. Failing closed.');
   }
 
   if (FORBIDDEN_LIVE_DB_NAMES.has(dbName)) {
@@ -104,7 +175,19 @@ function validateSeedTargetUri({ uri, expectedDbName = null }) {
     );
   }
 
-  return { uri: trimmed, dbName };
+  return { uri: trimmed, dbName, targetType: 'local-loopback' };
+}
+
+function loadPrivateAtlasUri(atlasEnvPath = path.resolve(__dirname, '../.env.atlas')) {
+  if (!fs.existsSync(atlasEnvPath)) {
+    throw new Error('server/.env.atlas not found. Failing closed without local fallback.');
+  }
+  const parsed = dotenv.parse(fs.readFileSync(atlasEnvPath, 'utf8'));
+  const rawUri = String(parsed.ATLAS_MONGODB_URI || '').trim();
+  if (!rawUri || rawUri.includes('<')) {
+    throw new Error('ATLAS_MONGODB_URI in server/.env.atlas is missing or contains placeholders.');
+  }
+  return rawUri;
 }
 
 function validateSeedDatasetIntegrity({ assetsDir = CLIENT_IMAGES_DIR } = {}) {
@@ -179,28 +262,70 @@ function validateSeedDatasetIntegrity({ assetsDir = CLIENT_IMAGES_DIR } = {}) {
   return {
     ingredientCount: SEED_INGREDIENTS.length,
     productCount: SEED_PRODUCTS.length,
+    activeProductCount: SEED_PRODUCTS.filter((p) => p.isActive).length,
+    inactiveProductCount: SEED_PRODUCTS.filter((p) => !p.isActive).length,
+    initialStockMovementCount: SEED_INGREDIENTS.filter((i) => i.initialStock > 0).length,
+    zeroStockIngredientCount: SEED_INGREDIENTS.filter((i) => i.initialStock === 0).length,
     verifiedAssetsCount: VERIFIED_LOCAL_IMAGE_ASSETS.length,
   };
 }
 
+async function verifyRequiredCatalogIndexesPresent(db) {
+  const missing = [];
+  let reservationHasTtl = false;
+
+  for (const spec of APPROVED_CATALOG_SCHEMA_SPEC) {
+    const actual = await db.collection(spec.collectionName).listIndexes().toArray();
+    if (spec.collectionName === 'reservations') {
+      reservationHasTtl = actual.some((idx) => idx.expireAfterSeconds !== undefined);
+    }
+    const actualNames = new Set(actual.map((i) => i.name));
+    for (const idx of spec.indexes) {
+      if (!actualNames.has(idx.name)) {
+        missing.push(`${spec.collectionName}.${idx.name}`);
+      }
+    }
+  }
+  return { missing, reservationHasTtl };
+}
+
 async function runSeedCatalog({
   mode = 'dry-run',
+  atlasDryRun = false,
+  atlasApply = false,
   uri = null,
   expectedDbName = null,
   assetsDir = CLIENT_IMAGES_DIR,
+  atlasEnvPath = path.resolve(__dirname, '../.env.atlas'),
 } = {}) {
   const datasetSummary = validateSeedDatasetIntegrity({ assetsDir });
+  const isAtlas = Boolean(atlasDryRun || atlasApply);
+
+  let resolvedUri = uri || '';
+  if (isAtlas) {
+    resolvedUri = resolvedUri || loadPrivateAtlasUri(atlasEnvPath);
+  } else {
+    resolvedUri = resolvedUri || process.env.SEED_MONGODB_URI || '';
+  }
+
   const target = validateSeedTargetUri({
-    uri: uri || process.env.SEED_MONGODB_URI || '',
+    uri: resolvedUri,
     expectedDbName,
+    atlasDryRun,
+    atlasApply,
   });
+
+  if (isAtlas) {
+    ensureSrvDnsResolvers(target.uri);
+  }
 
   const conn = await mongoose
     .createConnection(target.uri, {
-      serverSelectionTimeoutMS: 8000,
-      connectTimeoutMS: 8000,
+      serverSelectionTimeoutMS: 10000,
+      connectTimeoutMS: 10000,
       autoCreate: false,
       autoIndex: false,
+      ...(isAtlas ? { tls: true, tlsAllowInvalidCertificates: false } : {}),
     })
     .asPromise();
 
@@ -213,12 +338,24 @@ async function runSeedCatalog({
     const existingCols = new Set(
       (await db.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name)
     );
-    const requiredCols = APPROVED_CATALOG_SCHEMA_SPEC.map((s) => s.collectionName);
+    const requiredCols = isAtlas
+      ? REQUIRED_ALL_ATLAS_COLLECTIONS
+      : APPROVED_CATALOG_SCHEMA_SPEC.map((s) => s.collectionName);
     const missingCollections = requiredCols.filter((c) => !existingCols.has(c));
 
     if (missingCollections.length > 0) {
       throw new Error(
-        `Missing provisioned collections (${missingCollections.join(', ')}). Run provisionCatalogSchema.js --apply first.`
+        `Missing provisioned collections (${missingCollections.join(', ')}). Run provisionCatalogSchema.js first.`
+      );
+    }
+
+    const indexCheck = await verifyRequiredCatalogIndexesPresent(db);
+    if (indexCheck.reservationHasTtl) {
+      throw new Error('Safety violation: Reservation collection has a forbidden TTL index.');
+    }
+    if (mode === 'apply' && indexCheck.missing.length > 0) {
+      throw new Error(
+        `Missing required catalog indexes (${indexCheck.missing.join(', ')}). Provision all 4 additive catalog indexes before seeding.`
       );
     }
 
@@ -296,8 +433,11 @@ async function runSeedCatalog({
       return {
         status: 'PASS',
         mode: 'dry-run',
+        targetType: target.targetType,
         database: conn.name,
         appliedWrites: false,
+        pendingRequiredIndexes: indexCheck.missing,
+        reservationHasTtl: false,
         datasetSummary,
         plan: dryRunPlan,
         countsAfter: {
@@ -306,6 +446,14 @@ async function runSeedCatalog({
           seedStockMovements: existingMovementKeys.size,
         },
       };
+    }
+
+    if (
+      atlasDryRun ||
+      (target.targetType !== 'local-loopback' &&
+        target.targetType !== 'dedicated-atlas-apply')
+    ) {
+      throw new Error('Safety violation: refusing apply mode on unauthorized target.');
     }
 
     // Apply mode — transactional replica-set execution with deterministic idempotency.
@@ -455,6 +603,8 @@ async function runSeedCatalog({
 
     const totalIngredients = await IngredientModel.countDocuments({});
     const totalProducts = await PizzaModel.countDocuments({});
+    const activeProducts = await PizzaModel.countDocuments({ isActive: true });
+    const inactiveProducts = await PizzaModel.countDocuments({ isActive: false });
     const totalSeedMovements = await StockMovementModel.countDocuments({
       idempotencyKey: { $in: expectedKeys },
     });
@@ -467,13 +617,17 @@ async function runSeedCatalog({
     return {
       status: 'PASS',
       mode: 'apply',
+      targetType: target.targetType,
       database: conn.name,
       appliedWrites,
+      reservationHasTtl: false,
       datasetSummary,
       results,
       countsAfter: {
         ingredients: totalIngredients,
         products: totalProducts,
+        activeProducts,
+        inactiveProducts,
         seedStockMovements: totalSeedMovements,
       },
     };
