@@ -3,6 +3,7 @@ const cors = require('cors');
 const { pingDatabase } = require('./config/db');
 const { loadAuthConfig } = require('./config/auth');
 const { loadEmailConfig } = require('./config/email');
+const { loadCommerceConfig } = require('./config/commerce');
 const { loadPaymentConfig } = require('./config/payment');
 const UserDefaultModel = require('./models/User');
 const AuthTokenDefaultModel = require('./models/AuthToken');
@@ -34,10 +35,21 @@ const { createAdminCatalogController } = require('./controllers/adminCatalogCont
 const { createInventoryController } = require('./controllers/inventoryController');
 const { createAdminCatalogRouter } = require('./routes/adminCatalogRoutes');
 const { createReservationService } = require('./services/reservationService');
+const { createOrderService } = require('./services/orderService');
 const { createPaymentService } = require('./services/paymentService');
 const { createWebhookService } = require('./services/webhookService');
+const { createPaymentReconciliationService } = require('./services/paymentReconciliationService');
+const { createCustomerOrderQueryService } = require('./services/customerOrderQueryService');
+const { createAdminCommerceService } = require('./services/adminCommerceService');
+const { createCommerceGuards } = require('./middleware/commerceGuards');
 const { createWebhookController } = require('./controllers/webhookController');
 const { createWebhookRouter } = require('./routes/webhookRoutes');
+const { createOrderController } = require('./controllers/orderController');
+const { createPaymentController } = require('./controllers/paymentController');
+const { createAdminCommerceController } = require('./controllers/adminCommerceController');
+const { createOrderRouter } = require('./routes/orderRoutes');
+const { createPaymentRouter } = require('./routes/paymentRoutes');
+const { createAdminCommerceRouter } = require('./routes/adminCommerceRoutes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173'];
@@ -46,6 +58,7 @@ function createApp(options = {}) {
   const app = express();
   const authConfig = options.authConfig || loadAuthConfig();
   const emailConfig = options.emailConfig || loadEmailConfig();
+  const commerceConfig = options.commerceConfig || loadCommerceConfig();
   const paymentConfig = options.paymentConfig || loadPaymentConfig();
   const UserModel = (options.models && options.models.User) || UserDefaultModel;
   const AuthTokenModel = (options.models && options.models.AuthToken) || AuthTokenDefaultModel;
@@ -78,6 +91,20 @@ function createApp(options = {}) {
       ReservationModel,
       StockMovementModel,
       PaymentModel,
+      commerceConfig,
+      testHooks: options.testHooks || null,
+    });
+  const orderService =
+    options.orderService ||
+    createOrderService({
+      OrderModel,
+      PizzaModel,
+      IngredientModel,
+      ReservationModel,
+      StockMovementModel,
+      PaymentModel,
+      reservationService,
+      commerceConfig,
       testHooks: options.testHooks || null,
     });
   const paymentService =
@@ -99,6 +126,16 @@ function createApp(options = {}) {
     createWebhookService({
       paymentService,
       PaymentModel,
+      OrderModel,
+      paymentConfig,
+    });
+  const reconciliationService =
+    options.reconciliationService ||
+    createPaymentReconciliationService({
+      OrderModel,
+      PaymentModel,
+      paymentService,
+      reservationService,
       paymentConfig,
     });
   const webhookController = createWebhookController({ webhookService });
@@ -113,7 +150,7 @@ function createApp(options = {}) {
     cors({
       origin: allowedOrigins,
       credentials: true,
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Protection'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Protection', 'Idempotency-Key'],
     })
   );
   app.use(express.json({ limit: options.jsonBodyLimit || '16kb' }));
@@ -240,9 +277,67 @@ function createApp(options = {}) {
     rateLimiters,
   });
 
+  const commerceGuards = createCommerceGuards({
+    commerceConfig,
+    paymentConfig,
+    OrderModel,
+  });
+  const customerOrderQueryService = createCustomerOrderQueryService({
+    OrderModel,
+    PaymentModel,
+    ReservationModel,
+    IngredientModel,
+  });
+  const adminCommerceService = createAdminCommerceService({
+    OrderModel,
+    PaymentModel,
+    ReservationModel,
+    IngredientModel,
+    StockMovementModel,
+  });
+  const orderController = createOrderController({
+    orderService,
+    paymentService,
+    customerOrderQueryService,
+  });
+  const paymentController = createPaymentController({
+    paymentService,
+  });
+  const adminCommerceController = createAdminCommerceController({
+    adminCommerceService,
+    orderService,
+    paymentService,
+    reservationService,
+    reconciliationService,
+  });
+  const orderRouter = createOrderRouter({
+    orderController,
+    authMiddleware,
+    csrfProtection,
+    commerceGuards,
+    rateLimiters,
+  });
+  const paymentRouter = createPaymentRouter({
+    paymentController,
+    authMiddleware,
+    csrfProtection,
+    commerceGuards,
+    rateLimiters,
+  });
+  const adminCommerceRouter = createAdminCommerceRouter({
+    adminCommerceController,
+    authMiddleware,
+    csrfProtection,
+    commerceGuards,
+    rateLimiters,
+  });
+
   app.use('/api/auth', authRouter);
   app.use('/api/builder', builderRouter);
+  app.use('/api/orders', orderRouter);
+  app.use('/api/payments', paymentRouter);
   app.use('/api/admin', adminCatalogRouter);
+  app.use('/api/admin', adminCommerceRouter);
   app.use('/api', catalogRouter);
 
   if (typeof options.mountExtraRoutes === 'function') {

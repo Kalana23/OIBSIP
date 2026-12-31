@@ -57,6 +57,34 @@ const secondaryCaptureSchema = new Schema(
       default: 'webhook',
       maxlength: [40, 'Source label cannot exceed 40 characters.'],
     },
+    refundStatus: {
+      type: String,
+      required: true,
+      enum: {
+        values: REFUND_STATUSES,
+        message: 'Invalid secondary capture refund status.',
+      },
+      default: 'none',
+    },
+    refundId: {
+      type: String,
+      trim: true,
+      default: null,
+      maxlength: [128, 'Secondary refund identifier cannot exceed 128 characters.'],
+    },
+    refundAmount: {
+      type: Number,
+      default: 0,
+      min: [0, 'Secondary refund amount cannot be negative.'],
+      validate: {
+        validator: isNonNegativeInteger,
+        message: 'Secondary refund amount must be a non-negative integer in minor units.',
+      },
+    },
+    refundedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { _id: false }
 );
@@ -185,6 +213,12 @@ const paymentSchema = new Schema(
       default: null,
       maxlength: [128, 'Refund identifier cannot exceed 128 characters.'],
     },
+    refundIdempotencyKey: {
+      type: String,
+      trim: true,
+      default: null,
+      maxlength: [128, 'Refund idempotency key cannot exceed 128 characters.'],
+    },
     refundStatus: {
       type: String,
       required: true,
@@ -223,6 +257,16 @@ const paymentSchema = new Schema(
           return new Set(ids).size === ids.length;
         },
         message: `secondaryCapturedPaymentIds must contain at most ${MAX_SECONDARY_CAPTURED_PAYMENTS} unique payment entries.`,
+      },
+    },
+    secondaryCaptureOverflowCount: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: [0, 'secondaryCaptureOverflowCount cannot be negative.'],
+      validate: {
+        validator: isNonNegativeInteger,
+        message: 'secondaryCaptureOverflowCount must be a non-negative integer.',
       },
     },
     reconciliationStatus: {

@@ -1,9 +1,11 @@
 const crypto = require('node:crypto');
 const AppError = require('../../utils/appError');
+const { redactSensitiveText } = require('../../utils/sanitize');
 const { RAZORPAY_API_BASE_URL } = require('../../config/payment');
 const { PaymentGatewayAdapter } = require('./paymentGatewayAdapter');
 
 const HEX_SHA256_REGEX = /^[a-f0-9]{64}$/i;
+const MAX_PROVIDER_RESPONSE_BYTES = 262144; // 256 KB safety ceiling
 
 function timingSafeHexEqual(expectedHex, receivedHex) {
   if (typeof expectedHex !== 'string' || typeof receivedHex !== 'string') {
@@ -127,6 +129,7 @@ class RazorpayGatewayAdapter extends PaymentGatewayAdapter {
     try {
       response = await this.httpClient(fullUrl, {
         method,
+        redirect: 'error',
         headers: {
           Authorization: authHeader,
           Accept: 'application/json',
@@ -149,10 +152,33 @@ class RazorpayGatewayAdapter extends PaymentGatewayAdapter {
       );
     }
 
+    const declaredLen =
+      response && response.headers && typeof response.headers.get === 'function'
+        ? Number(response.headers.get('content-length'))
+        : NaN;
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_PROVIDER_RESPONSE_BYTES) {
+      throw new AppError(502, 'Payment provider response exceeded maximum permitted size.', {
+        code: 'PROVIDER_RESPONSE_TOO_LARGE',
+        details: { ambiguousOutcome: true },
+      });
+    }
+
     let payload = null;
     try {
-      payload = await response.json();
-    } catch {
+      if (typeof response.text === 'function') {
+        const rawText = await response.text();
+        if (Buffer.byteLength(rawText, 'utf8') > MAX_PROVIDER_RESPONSE_BYTES) {
+          throw new AppError(502, 'Payment provider response exceeded maximum permitted size.', {
+            code: 'PROVIDER_RESPONSE_TOO_LARGE',
+            details: { ambiguousOutcome: true },
+          });
+        }
+        payload = rawText ? JSON.parse(rawText) : null;
+      } else {
+        payload = await response.json();
+      }
+    } catch (parseErr) {
+      if (parseErr instanceof AppError) throw parseErr;
       payload = null;
     }
 
@@ -160,9 +186,12 @@ class RazorpayGatewayAdapter extends PaymentGatewayAdapter {
       const providerErr = (payload && payload.error) || {};
       const status = response.status;
       const isClientReject = status === 400 || status === 422;
+      const safeDesc = redactSensitiveText(
+        String(providerErr.description || `Payment provider returned HTTP ${status}.`)
+      ).slice(0, 300);
       throw new AppError(
         isClientReject ? 400 : status === 404 ? 404 : 502,
-        providerErr.description || `Payment provider returned HTTP ${status}.`,
+        safeDesc,
         {
           code: isClientReject
             ? 'PROVIDER_VALIDATION_REJECTED'
@@ -171,7 +200,7 @@ class RazorpayGatewayAdapter extends PaymentGatewayAdapter {
               : 'PROVIDER_REQUEST_FAILED',
           details: {
             providerHttpStatus: status,
-            providerErrorCode: providerErr.code || null,
+            providerErrorCode: providerErr.code ? String(providerErr.code).slice(0, 80) : null,
             ambiguousOutcome: status >= 500,
           },
         }
@@ -294,8 +323,10 @@ class RazorpayGatewayAdapter extends PaymentGatewayAdapter {
         this.getGatewayOrder(gatewayOrderId),
         this.getGatewayOrderPayments(gatewayOrderId),
       ]);
-      const capturedPayment = payments.find((p) => p.captured || p.status === 'captured') || null;
+      const capturedPayments = payments.filter((p) => p.captured || p.status === 'captured');
+      const capturedPayment = capturedPayments[0] || null;
       const authorizedPayment = payments.find((p) => p.status === 'authorized') || null;
+      const inFlightPayment = payments.find((p) => p.status === 'created') || null;
       const failedPayments = payments.filter((p) => p.status === 'failed');
 
       let resolvedStatus = 'unpaid';
@@ -303,6 +334,8 @@ class RazorpayGatewayAdapter extends PaymentGatewayAdapter {
         resolvedStatus = 'captured';
       } else if (authorizedPayment) {
         resolvedStatus = 'authorized';
+      } else if (inFlightPayment) {
+        resolvedStatus = 'created';
       } else if (payments.length > 0 && failedPayments.length === payments.length) {
         resolvedStatus = 'failed';
       }
@@ -310,8 +343,9 @@ class RazorpayGatewayAdapter extends PaymentGatewayAdapter {
       return {
         status: resolvedStatus,
         captured: Boolean(capturedPayment),
+        capturedPayments,
         order,
-        payment: capturedPayment || authorizedPayment || failedPayments[0] || null,
+        payment: capturedPayment || authorizedPayment || inFlightPayment || failedPayments[0] || null,
         payments,
       };
     }

@@ -43,6 +43,12 @@ function createAuthRateLimiters(overrides = {}) {
   const adminWriteMax = overrides.adminWriteMax || 60;
   const paymentWebhookWindowMs = overrides.paymentWebhookWindowMs || 5 * 60 * 1000;
   const paymentWebhookMax = overrides.paymentWebhookMax || 200;
+  const checkoutWriteWindowMs = overrides.checkoutWriteWindowMs || 15 * 60 * 1000;
+  const checkoutWriteMax = overrides.checkoutWriteMax || 15;
+  const paymentVerifyWindowMs = overrides.paymentVerifyWindowMs || 15 * 60 * 1000;
+  const paymentVerifyMax = overrides.paymentVerifyMax || 20;
+  const orderReadWindowMs = overrides.orderReadWindowMs || 15 * 60 * 1000;
+  const orderReadMax = overrides.orderReadMax || 120;
 
   return {
     registerLimiter: createJsonRateLimiter({
@@ -109,6 +115,21 @@ function createAuthRateLimiters(overrides = {}) {
       windowMs: paymentWebhookWindowMs,
       max: paymentWebhookMax,
       message: 'Too many payment webhook requests. Please retry shortly.',
+    }),
+    checkoutWriteLimiter: createJsonRateLimiter({
+      windowMs: checkoutWriteWindowMs,
+      max: checkoutWriteMax,
+      message: 'Too many checkout or order cancellation requests. Please try again later.',
+    }),
+    paymentVerifyLimiter: createJsonRateLimiter({
+      windowMs: paymentVerifyWindowMs,
+      max: paymentVerifyMax,
+      message: 'Too many payment verification requests. Please pause briefly and try again.',
+    }),
+    orderReadLimiter: createJsonRateLimiter({
+      windowMs: orderReadWindowMs,
+      max: orderReadMax,
+      message: 'Too many order lookup requests. Please try again shortly.',
     }),
   };
 }

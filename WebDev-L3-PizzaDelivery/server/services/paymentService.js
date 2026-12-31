@@ -570,29 +570,45 @@ function createPaymentService({
         if (eventAdded) {
           payment.processedWebhookEventIds = nextEventIds;
         }
-        if (
-          !alreadyRecordedSecondary &&
-          (payment.secondaryCapturedPaymentIds || []).length <
+        if (!alreadyRecordedSecondary) {
+          if (
+            (payment.secondaryCapturedPaymentIds || []).length <
             PaymentBase.MAX_SECONDARY_CAPTURED_PAYMENTS
-        ) {
-          payment.secondaryCapturedPaymentIds.push({
-            paymentId: providerPayment.gatewayPaymentId,
-            amount: providerPayment.amount,
-            currency: providerPayment.currency,
-            detectedAt: now,
-            source: String(source || 'webhook').slice(0, 40),
-          });
+          ) {
+            payment.secondaryCapturedPaymentIds.push({
+              paymentId: providerPayment.gatewayPaymentId,
+              amount: providerPayment.amount,
+              currency: providerPayment.currency,
+              detectedAt: now,
+              source: String(source || 'webhook').slice(0, 40),
+              refundStatus: 'none',
+              refundId: null,
+              refundAmount: 0,
+              refundedAt: null,
+            });
+          } else {
+            // Never silently discard overflow captures; persist durable overflow count + order audit note.
+            payment.secondaryCaptureOverflowCount =
+              (payment.secondaryCaptureOverflowCount || 0) + 1;
+          }
         }
         payment.reconciliationStatus = 'duplicate_payment_refund_required';
         await payment.save({ session });
 
-        if (!alreadyRecordedSecondary || order.reconciliationStatus !== 'duplicate_payment_refund_required') {
+        if (
+          !alreadyRecordedSecondary ||
+          order.reconciliationStatus !== 'duplicate_payment_refund_required'
+        ) {
+          const overflowNote =
+            (payment.secondaryCaptureOverflowCount || 0) > 0
+              ? ` [OVERFLOW #${payment.secondaryCaptureOverflowCount}]`
+              : '';
           order.reconciliationStatus = 'duplicate_payment_refund_required';
           order.statusHistory.push({
             fulfillmentStatus: order.fulfillmentStatus,
             paymentStatus: order.paymentStatus,
             changedBy: actorId || null,
-            note: `Duplicate captured payment detected (${providerPayment.gatewayPaymentId}); flagged for refund reconciliation without double-consuming inventory.`,
+            note: `Duplicate captured payment detected (${providerPayment.gatewayPaymentId}, ${providerPayment.amount} ${providerPayment.currency})${overflowNote}; flagged for refund reconciliation.`,
             changedAt: now,
           });
           await order.save({ session });
@@ -967,32 +983,86 @@ function createPaymentService({
         eventId
       );
 
-      // Refunding a duplicate secondary capture resolves duplicate_payment_refund_required
-      // without changing the order's primary paid/fulfillment state or inventory.
+      // Refunding a duplicate secondary capture resolves ONLY the matching secondary entry;
+      // never marks the overall reconciliation resolved while other secondary captures or overflow remain.
       if (isSecondaryCaptureRefund) {
         if (eventAdded) {
           payment.processedWebhookEventIds = nextEventIds;
         }
-        if (payment.reconciliationStatus === 'duplicate_payment_refund_required') {
-          payment.reconciliationStatus = 'resolved';
-        }
-        await payment.save({ session });
 
-        if (order.reconciliationStatus === 'duplicate_payment_refund_required') {
-          order.reconciliationStatus = 'resolved';
+        const matchedEntry = (payment.secondaryCapturedPaymentIds || []).find(
+          (entry) => entry.paymentId === gatewayPaymentId
+        );
+        if (!matchedEntry) {
+          return { status: 'IGNORED_UNKNOWN_PAYMENT', idempotentReplay: false };
+        }
+
+        // Partial external refund on secondary capture must NEVER be mistaken for a full refund.
+        if (providerRefund.amount !== matchedEntry.amount) {
+          payment.reconciliationStatus = 'duplicate_payment_refund_required';
+          await payment.save({ session });
+          order.reconciliationStatus = 'duplicate_payment_refund_required';
           order.statusHistory.push({
             fulfillmentStatus: order.fulfillmentStatus,
             paymentStatus: order.paymentStatus,
             changedBy: actorId || null,
-            note: `Duplicate secondary capture refunded (${providerRefund.refundId}); primary paid order preserved.`,
+            note: `Partial external refund (${providerRefund.refundId}, ${providerRefund.amount}/${matchedEntry.amount} paise) detected for secondary capture ${gatewayPaymentId}; manual reconciliation required.`,
             changedAt: now,
           });
           await order.save({ session });
+          return {
+            status: 'PARTIAL_REFUND_MANUAL_RECONCILIATION_REQUIRED',
+            idempotentReplay: false,
+            order: order.toObject(),
+            payment: payment.toObject(),
+          };
         }
+
+        if (matchedEntry.refundStatus === 'processed') {
+          if (eventAdded) {
+            await payment.save({ session });
+          }
+          return {
+            status: 'SECONDARY_REFUND_ALREADY_PROCESSED',
+            idempotentReplay: true,
+            order: order.toObject(),
+            payment: payment.toObject(),
+          };
+        }
+
+        matchedEntry.refundStatus = 'processed';
+        matchedEntry.refundId = providerRefund.refundId;
+        matchedEntry.refundAmount = providerRefund.amount;
+        matchedEntry.refundedAt = now;
+
+        const allSecondaryResolved =
+          (payment.secondaryCapturedPaymentIds || []).every(
+            (entry) => entry.refundStatus === 'processed'
+          ) && (payment.secondaryCaptureOverflowCount || 0) === 0;
+
+        if (allSecondaryResolved && payment.reconciliationStatus === 'duplicate_payment_refund_required') {
+          payment.reconciliationStatus = 'resolved';
+        }
+        await payment.save({ session });
+
+        if (allSecondaryResolved && order.reconciliationStatus === 'duplicate_payment_refund_required') {
+          order.reconciliationStatus = 'resolved';
+        }
+        order.statusHistory.push({
+          fulfillmentStatus: order.fulfillmentStatus,
+          paymentStatus: order.paymentStatus,
+          changedBy: actorId || null,
+          note: allSecondaryResolved
+            ? `Duplicate secondary capture refunded (${providerRefund.refundId}); all secondary captures resolved.`
+            : `Duplicate secondary capture refunded (${providerRefund.refundId}); additional unresolved duplicate captures remain.`,
+          changedAt: now,
+        });
+        await order.save({ session });
 
         return {
           status: 'SECONDARY_REFUND_PROCESSED',
-          idempotentReplay: !eventAdded && payment.reconciliationStatus === 'resolved',
+          idempotentReplay: false,
+          allSecondaryResolved,
           order: order.toObject(),
           payment: payment.toObject(),
         };
@@ -1012,12 +1082,30 @@ function createPaymentService({
         };
       }
 
+      // Partial external refund on primary payment must NEVER be mistaken for a full refund!
       if (providerRefund.amount !== payment.amount) {
-        throw new AppError(
-          400,
-          'Step 24 supports a single full refund matching the original captured payment amount only.',
-          { code: 'PARTIAL_REFUND_NOT_SUPPORTED' }
-        );
+        if (eventAdded) {
+          payment.processedWebhookEventIds = nextEventIds;
+        }
+        payment.reconciliationStatus = 'payment_state_uncertain';
+        await payment.save({ session });
+
+        order.reconciliationStatus = 'payment_state_uncertain';
+        order.statusHistory.push({
+          fulfillmentStatus: order.fulfillmentStatus,
+          paymentStatus: order.paymentStatus,
+          changedBy: actorId || null,
+          note: `Partial external refund (${providerRefund.refundId}, ${providerRefund.amount}/${payment.amount} paise) detected; full refund status NOT applied.`,
+          changedAt: now,
+        });
+        await order.save({ session });
+
+        return {
+          status: 'PARTIAL_REFUND_MANUAL_RECONCILIATION_REQUIRED',
+          idempotentReplay: false,
+          order: order.toObject(),
+          payment: payment.toObject(),
+        };
       }
 
       payment.refundId = providerRefund.refundId;
@@ -1067,14 +1155,17 @@ function createPaymentService({
 
   /**
    * Controlled single full refund initiation for a verified payment.
-   * - Single full refund scope only (explicitly rejects partial refunds in Step 24).
-   * - Prevents duplicate provider refund calls when a refund is already pending or processed.
+   * - Establishes a durable atomic pre-call refund claim BEFORE invoking the provider
+   *   so concurrent requests, retries, timeouts, and post-call DB failures cannot duplicate refunds.
+   * - Blocks automated primary refunds when unresolved secondary duplicate captures exist.
+   * - Single full refund scope only (explicitly rejects partial refunds).
    * - Never auto-restocks consumed ingredients or rewrites completed delivery history.
    */
   async function createControlledRefund({
     paymentId,
     amount = null,
     reason = 'controlled_full_refund',
+    idempotencyKey = null,
     actorId = null,
     now = new Date(),
   }) {
@@ -1083,6 +1174,11 @@ function createPaymentService({
     if (!paymentId || !mongoose.isValidObjectId(paymentId)) {
       throw new AppError(400, 'Valid paymentId is required.', { code: 'VALIDATION_ERROR' });
     }
+
+    const cleanIdemKey =
+      typeof idempotencyKey === 'string' && idempotencyKey.trim()
+        ? idempotencyKey.trim().slice(0, 128)
+        : null;
 
     const payment = await PaymentModel.findById(paymentId).lean();
     if (!payment) {
@@ -1093,22 +1189,46 @@ function createPaymentService({
       throw new AppError(404, 'Order not found.', { code: 'ORDER_NOT_FOUND' });
     }
 
-    // Idempotent duplicate prevention: never trigger a second refund when pending or processed
-    if (
-      payment.refundId &&
-      (payment.refundStatus === 'pending' ||
-        payment.refundStatus === 'processed' ||
-        payment.verificationStatus === 'refunded')
-    ) {
-      return {
-        status:
-          payment.refundStatus === 'processed' || payment.verificationStatus === 'refunded'
-            ? 'ALREADY_REFUNDED'
-            : 'REFUND_ALREADY_PENDING',
-        idempotentReplay: true,
-        order,
-        payment,
-      };
+    // Block unsafe primary refund when unresolved duplicate secondary captures exist
+    const hasUnresolvedSecondary =
+      (Array.isArray(payment.secondaryCapturedPaymentIds) &&
+        payment.secondaryCapturedPaymentIds.some((e) => e.refundStatus !== 'processed')) ||
+      (payment.secondaryCaptureOverflowCount || 0) > 0;
+    if (hasUnresolvedSecondary) {
+      throw new AppError(
+        409,
+        'Payment has unresolved duplicate secondary captures; reconcile and refund duplicate captures before initiating an automated primary refund.',
+        { code: 'DUPLICATE_CAPTURE_RECONCILIATION_REQUIRED' }
+      );
+    }
+
+    // Idempotent replay / conflict check before claiming
+    if (payment.verificationStatus === 'refunded' || payment.refundStatus === 'processed') {
+      if (!cleanIdemKey || payment.refundIdempotencyKey === cleanIdemKey) {
+        return {
+          status: 'ALREADY_REFUNDED',
+          idempotentReplay: true,
+          order,
+          payment,
+        };
+      }
+      throw new AppError(409, 'This payment has already been refunded.', {
+        code: 'ALREADY_REFUNDED',
+      });
+    }
+
+    if (payment.refundStatus === 'pending') {
+      if (!cleanIdemKey || payment.refundIdempotencyKey === cleanIdemKey) {
+        return {
+          status: 'REFUND_ALREADY_PENDING',
+          idempotentReplay: true,
+          order,
+          payment,
+        };
+      }
+      throw new AppError(409, 'A refund attempt is already in progress for this payment.', {
+        code: 'REFUND_IN_PROGRESS',
+      });
     }
 
     if (payment.verificationStatus !== 'verified' || !payment.gatewayPaymentId) {
@@ -1121,11 +1241,49 @@ function createPaymentService({
     if (!Number.isInteger(targetAmount) || targetAmount !== payment.amount) {
       throw new AppError(
         400,
-        'Step 24 supports a single full refund equal to the original payment amount only.',
+        'Step 24/25 supports a single full refund equal to the original payment amount only.',
         { code: 'PARTIAL_REFUND_NOT_SUPPORTED' }
       );
     }
 
+    // Atomic durable pre-call claim prevents concurrent duplicate outbound refunds!
+    const claimSentinel = `pending_refund:${String(payment._id)}`;
+    const claimed = await PaymentModel.findOneAndUpdate(
+      {
+        _id: payment._id,
+        verificationStatus: 'verified',
+        refundStatus: { $in: ['none', 'failed'] },
+      },
+      {
+        $set: {
+          refundStatus: 'pending',
+          refundId: claimSentinel,
+          refundAmount: targetAmount,
+          refundIdempotencyKey: cleanIdemKey,
+        },
+      },
+      { returnDocument: 'after' }
+    ).lean();
+
+    if (!claimed) {
+      const latest = await PaymentModel.findById(payment._id).lean();
+      if (latest && (!cleanIdemKey || latest.refundIdempotencyKey === cleanIdemKey)) {
+        return {
+          status:
+            latest.verificationStatus === 'refunded' || latest.refundStatus === 'processed'
+              ? 'ALREADY_REFUNDED'
+              : 'REFUND_ALREADY_PENDING',
+          idempotentReplay: true,
+          order,
+          payment: latest,
+        };
+      }
+      throw new AppError(409, 'Concurrent refund attempt already in progress for this payment.', {
+        code: 'REFUND_IN_PROGRESS',
+      });
+    }
+
+    // Outbound provider refund call strictly outside any MongoDB transaction
     let providerRefund;
     try {
       providerRefund = await resolvedAdapter.createRefund({
@@ -1135,6 +1293,7 @@ function createPaymentService({
         notes: {
           orderId: String(order._id),
           reason: String(reason || 'controlled_full_refund').slice(0, 120),
+          ...(cleanIdemKey ? { idempotencyKey: cleanIdemKey } : {}),
         },
       });
     } catch (providerErr) {
@@ -1143,66 +1302,520 @@ function createPaymentService({
         (providerErr.code === 'PROVIDER_TIMEOUT' ||
           providerErr.code === 'PROVIDER_NETWORK_ERROR' ||
           (providerErr.details && providerErr.details.ambiguousOutcome === true));
+
       if (isAmbiguous) {
+        // Retain durable pending claim & mark payment_state_uncertain to block blind duplicate retries!
         await PaymentModel.updateOne(
           { _id: payment._id },
-          { $set: { reconciliationStatus: 'payment_state_uncertain' } }
+          {
+            $set: {
+              reconciliationStatus: 'payment_state_uncertain',
+              failureCode: String(providerErr.code || 'REFUND_AMBIGUOUS').slice(0, 80),
+              failureReason: String(providerErr.message || 'Ambiguous refund response').slice(0, 300),
+            },
+          }
         );
         await OrderModel.updateOne(
           { _id: order._id },
           { $set: { reconciliationStatus: 'payment_state_uncertain' } }
         );
+      } else {
+        // Conclusive provider 4xx reject -> release claim safely
+        await PaymentModel.updateOne(
+          { _id: payment._id, refundId: claimSentinel },
+          {
+            $set: {
+              refundStatus: 'failed',
+              refundId: null,
+              refundAmount: 0,
+              failureCode: String((providerErr && providerErr.code) || 'REFUND_REJECTED').slice(0, 80),
+              failureReason: String((providerErr && providerErr.message) || 'Provider rejected refund').slice(
+                0,
+                300
+              ),
+            },
+          }
+        );
       }
       throw providerErr;
     }
 
-    if (providerRefund.status === 'processed') {
-      return applyProcessedRefundAtomic({
-        paymentId: payment._id,
-        gatewayPaymentId: payment.gatewayPaymentId,
-        providerRefund,
-        actorId,
-        now,
-      });
-    }
+    try {
+      if (testHooks && typeof testHooks.afterProviderRefundCreatedBeforePersist === 'function') {
+        await testHooks.afterProviderRefundCreatedBeforePersist({
+          order,
+          payment: claimed,
+          providerRefund,
+        });
+      }
 
-    if (providerRefund.status === 'pending') {
-      const updatedPayment = await PaymentModel.findByIdAndUpdate(
+      if (providerRefund.status === 'processed') {
+        return await applyProcessedRefundAtomic({
+          paymentId: payment._id,
+          gatewayPaymentId: payment.gatewayPaymentId,
+          providerRefund,
+          actorId,
+          now,
+        });
+      }
+
+      if (providerRefund.status === 'pending') {
+        const updatedPayment = await PaymentModel.findByIdAndUpdate(
+          payment._id,
+          {
+            $set: {
+              refundId: providerRefund.refundId,
+              refundAmount: providerRefund.amount,
+              refundStatus: 'pending',
+            },
+          },
+          { returnDocument: 'after' }
+        ).lean();
+
+        return {
+          status: 'REFUND_PENDING',
+          idempotentReplay: false,
+          order,
+          payment: updatedPayment,
+        };
+      }
+
+      const failedPayment = await PaymentModel.findByIdAndUpdate(
         payment._id,
         {
           $set: {
-            refundId: providerRefund.refundId,
-            refundAmount: providerRefund.amount,
-            refundStatus: 'pending',
+            refundId: providerRefund.refundId || null,
+            refundStatus: 'failed',
           },
         },
         { returnDocument: 'after' }
       ).lean();
 
       return {
-        status: 'REFUND_PENDING',
+        status: 'REFUND_FAILED',
         idempotentReplay: false,
         order,
-        payment: updatedPayment,
+        payment: failedPayment,
+      };
+    } catch (persistErr) {
+      if (persistErr instanceof AppError) throw persistErr;
+      // Local persistence failed AFTER provider created refund: retain durable pending claim!
+      try {
+        await PaymentModel.updateOne(
+          { _id: payment._id },
+          {
+            $set: {
+              reconciliationStatus: 'payment_state_uncertain',
+              failureCode: 'REFUND_LOCAL_PERSISTENCE_FAILED',
+              failureReason: 'Provider refund created, but local persistence failed; reconciliation required.',
+            },
+          }
+        );
+        await OrderModel.updateOne(
+          { _id: order._id },
+          { $set: { reconciliationStatus: 'payment_state_uncertain' } }
+        );
+      } catch {
+        // Best-effort flagging
+      }
+      throw new AppError(
+        500,
+        'Provider refund was created, but local persistence failed. Reconciliation is required before retrying.',
+        {
+          code: 'REFUND_PERSISTENCE_RECONCILIATION_REQUIRED',
+          details: {
+            paymentId: String(payment._id),
+            orderId: String(order._id),
+            refundId: providerRefund ? providerRefund.refundId : null,
+          },
+        }
+      );
+    }
+  }
+
+  /**
+   * Hardened client-reported payment dismissal/failure handler (POST /api/payments/fail).
+   * Never treats browser dismissal as authoritative failure; inspects gateway-order-level state
+   * via checkAuthoritativePaymentStatus and distinguishes all 6 outcomes accurately.
+   */
+  async function handleClientPaymentFailure({
+    orderId,
+    customerId,
+    gatewayOrderId,
+    reason = '',
+    now = new Date(),
+  }) {
+    assertPaymentsActive();
+
+    if (!orderId || !mongoose.isValidObjectId(orderId)) {
+      throw new AppError(400, 'Valid orderId is required.', { code: 'VALIDATION_ERROR' });
+    }
+    const cleanGatewayOrderId = typeof gatewayOrderId === 'string' ? gatewayOrderId.trim() : '';
+    if (!cleanGatewayOrderId) {
+      throw new AppError(400, 'gatewayOrderId is required.', { code: 'VALIDATION_ERROR' });
+    }
+
+    const order = await OrderModel.findById(orderId).lean();
+    if (!order) {
+      throw new AppError(404, 'Order not found.', { code: 'ORDER_NOT_FOUND' });
+    }
+    if (customerId && String(order.customer) !== String(customerId)) {
+      throw new AppError(403, 'You do not have permission to update payment status for this order.', {
+        code: 'FORBIDDEN',
+      });
+    }
+
+    const payment = await PaymentModel.findOne({
+      order: order._id,
+      gateway: paymentConfig.provider,
+      gatewayOrderId: cleanGatewayOrderId,
+    }).lean();
+    if (!payment || isPendingAttemptId(payment.gatewayOrderId)) {
+      throw new AppError(400, 'Gateway order ID does not match a stored payment attempt for this order.', {
+        code: 'GATEWAY_ORDER_MISMATCH',
+      });
+    }
+
+    // Never overwrite an already verified or paid payment!
+    if (
+      payment.verificationStatus === 'verified' ||
+      payment.verificationStatus === 'refunded' ||
+      order.paymentStatus === 'paid' ||
+      order.paymentStatus === 'refunded'
+    ) {
+      return {
+        outcome: 'verified_capture',
+        reservationReleased: false,
+        reconciliationRequired: order.reconciliationStatus !== 'none' && order.reconciliationStatus !== 'resolved',
+        order,
+        payment,
       };
     }
 
-    const failedPayment = await PaymentModel.findByIdAndUpdate(
-      payment._id,
-      {
-        $set: {
-          refundId: providerRefund.refundId || payment.refundId,
-          refundStatus: 'failed',
+    if (payment.verificationStatus === 'failed' && order.fulfillmentStatus === 'cancelled') {
+      return {
+        outcome: 'definitive_failure',
+        idempotentReplay: true,
+        reservationReleased: false,
+        reconciliationRequired: false,
+        order,
+        payment,
+      };
+    }
+
+    let authoritative;
+    try {
+      authoritative = await resolvedAdapter.checkAuthoritativePaymentStatus({
+        gatewayOrderId: payment.gatewayOrderId,
+      });
+    } catch {
+      await PaymentModel.updateOne(
+        { _id: payment._id },
+        { $set: { reconciliationStatus: 'payment_state_uncertain' } }
+      );
+      const updatedOrd = await OrderModel.findByIdAndUpdate(
+        order._id,
+        {
+          $set: { reconciliationStatus: 'payment_state_uncertain' },
+          $push: {
+            statusHistory: {
+              fulfillmentStatus: order.fulfillmentStatus,
+              paymentStatus: order.paymentStatus,
+              changedBy: customerId || null,
+              note: 'Provider status lookup failed after client failure report; reservation retained pending reconciliation.',
+              changedAt: now,
+            },
+          },
         },
-      },
-      { returnDocument: 'after' }
-    ).lean();
+        { returnDocument: 'after' }
+      ).lean();
+      const updatedPay = await PaymentModel.findById(payment._id).lean();
+      return {
+        outcome: 'unknown_provider_outcome',
+        reservationReleased: false,
+        reconciliationRequired: true,
+        order: updatedOrd || order,
+        payment: updatedPay || payment,
+      };
+    }
+
+    if (authoritative.status === 'captured' && authoritative.payment) {
+      const finalized = await finalizeCapturedPaymentAtomic({
+        orderId: order._id,
+        paymentId: payment._id,
+        gatewayOrderId: payment.gatewayOrderId,
+        providerPayment: authoritative.payment,
+        signatureVerified: false,
+        eventId: null,
+        source: 'fail_reconciliation',
+        actorId: customerId,
+        now,
+      });
+      return {
+        outcome: 'verified_capture',
+        reservationReleased: false,
+        latePaymentFlagged: Boolean(finalized.latePaymentFlagged),
+        reconciliationRequired: Boolean(finalized.latePaymentFlagged),
+        order: finalized.order,
+        payment: finalized.payment,
+      };
+    }
+
+    if (authoritative.status === 'authorized') {
+      await PaymentModel.updateOne(
+        { _id: payment._id },
+        { $set: { reconciliationStatus: 'payment_state_uncertain' } }
+      );
+      const updatedOrd = await OrderModel.findByIdAndUpdate(
+        order._id,
+        {
+          $set: { reconciliationStatus: 'payment_state_uncertain' },
+          $push: {
+            statusHistory: {
+              fulfillmentStatus: order.fulfillmentStatus,
+              paymentStatus: order.paymentStatus,
+              changedBy: customerId || null,
+              note: 'Payment is authorized but not yet captured at provider; reservation retained for reconciliation.',
+              changedAt: now,
+            },
+          },
+        },
+        { returnDocument: 'after' }
+      ).lean();
+      const updatedPay = await PaymentModel.findById(payment._id).lean();
+      return {
+        outcome: 'authorized_uncaptured',
+        reservationReleased: false,
+        reconciliationRequired: true,
+        order: updatedOrd || order,
+        payment: updatedPay || payment,
+      };
+    }
+
+    if (authoritative.status === 'created') {
+      return {
+        outcome: 'pending_payment',
+        reservationReleased: false,
+        reconciliationRequired: false,
+        order,
+        payment,
+      };
+    }
+
+    if (authoritative.status === 'unpaid') {
+      // Zero failed attempts at provider -> customer simply dismissed modal! Never treat as definitive failure.
+      return {
+        outcome: 'customer_dismissed',
+        reservationReleased: false,
+        reconciliationRequired: false,
+        order,
+        payment,
+      };
+    }
+
+    // Definitive failure: ALL provider attempts on this gateway order failed, none captured/authorized/in-flight.
+    const failedRes = await recordDefinitivePaymentFailureAtomic({
+      gatewayOrderId: payment.gatewayOrderId,
+      gatewayPaymentId: (authoritative.payment && authoritative.payment.gatewayPaymentId) || null,
+      failureCode:
+        (authoritative.payment && authoritative.payment.errorCode) || 'PAYMENT_FAILED',
+      failureReason:
+        (authoritative.payment && authoritative.payment.errorDescription) ||
+        String(reason || 'Provider confirmed definitive payment failure.').slice(0, 300),
+      eventId: null,
+      now,
+    });
 
     return {
-      status: 'REFUND_FAILED',
-      idempotentReplay: false,
-      order,
-      payment: failedPayment,
+      outcome: 'definitive_failure',
+      idempotentReplay: Boolean(failedRes.idempotentReplay),
+      reservationReleased: Boolean(failedRes.status === 'FAILED_AND_RELEASED'),
+      reconciliationRequired: false,
+      order: failedRes.order || order,
+      payment: failedRes.payment || payment,
+    };
+  }
+
+  /**
+   * Safe customer unpaid order cancellation (POST /api/orders/:id/cancel).
+   * Verifies ownership, unpaid awaiting_payment state, and authoritative absence of captured/in-flight payments.
+   */
+  async function cancelUnpaidOrderSafely({
+    orderId,
+    customerId,
+    reason = 'customer_cancelled',
+    now = new Date(),
+  }) {
+    if (!orderId || !mongoose.isValidObjectId(orderId)) {
+      throw new AppError(400, 'Valid orderId is required.', { code: 'VALIDATION_ERROR' });
+    }
+
+    const order = await OrderModel.findById(orderId).lean();
+    if (!order) {
+      throw new AppError(404, 'Order not found.', { code: 'ORDER_NOT_FOUND' });
+    }
+    if (customerId && String(order.customer) !== String(customerId)) {
+      throw new AppError(403, 'You do not have permission to cancel this order.', {
+        code: 'FORBIDDEN',
+      });
+    }
+
+    // Repeated cancellation on already-cancelled unpaid order is idempotent (zero double stock release)
+    if (
+      order.fulfillmentStatus === 'cancelled' &&
+      order.paymentStatus !== 'paid' &&
+      order.paymentStatus !== 'refunded'
+    ) {
+      const existingRes = await ReservationModel.findOne({ order: order._id }).lean();
+      return {
+        idempotentReplay: true,
+        reservationReleased: false,
+        order,
+        reservation: existingRes || null,
+      };
+    }
+
+    if (order.paymentStatus === 'paid' || order.paymentStatus === 'refunded') {
+      throw new AppError(409, 'Paid or refunded orders cannot be cancelled via customer unpaid cancellation.', {
+        code: 'ORDER_ALREADY_PAID',
+      });
+    }
+
+    if (order.fulfillmentStatus !== 'awaiting_payment') {
+      throw new AppError(
+        409,
+        `Orders in status "${order.fulfillmentStatus}" cannot be cancelled.`,
+        { code: 'INVALID_ORDER_TRANSITION' }
+      );
+    }
+
+    if (order.reconciliationStatus === 'payment_state_uncertain') {
+      throw new AppError(
+        409,
+        'Order payment state is currently uncertain and requires reconciliation before cancellation.',
+        { code: 'PAYMENT_STATE_UNCERTAIN' }
+      );
+    }
+
+    const payments = await PaymentModel.find({ order: order._id }).sort({ createdAt: -1 }).lean();
+    const verifiedPayment = payments.find(
+      (p) => p.verificationStatus === 'verified' || p.verificationStatus === 'refunded'
+    );
+    if (verifiedPayment) {
+      throw new AppError(409, 'Order already has a verified payment and cannot be cancelled.', {
+        code: 'ORDER_ALREADY_PAID',
+      });
+    }
+
+    const pendingAttempt = payments.find(
+      (p) =>
+        p.verificationStatus === 'pending' ||
+        p.reconciliationStatus === 'payment_state_uncertain' ||
+        isPendingAttemptId(p.gatewayOrderId)
+    );
+    if (pendingAttempt) {
+      throw new AppError(
+        409,
+        'An unresolved payment attempt exists for this order; reconciliation is required before cancellation.',
+        { code: 'PAYMENT_STATE_UNCERTAIN' }
+      );
+    }
+
+    const activeGatewayPayment = payments.find(
+      (p) => p.verificationStatus === 'created' && !isPendingAttemptId(p.gatewayOrderId)
+    );
+    if (activeGatewayPayment) {
+      // Must authoritatively prove no captured/authorized/in-flight payment exists before cancelling!
+      if (!paymentConfig || !paymentConfig.enabled || !paymentConfig.valid || !resolvedAdapter) {
+        throw new AppError(
+          409,
+          'Cannot safely cancel an order with an active gateway payment while payment verification is unavailable.',
+          { code: 'PAYMENT_STATE_UNCERTAIN' }
+        );
+      }
+
+      let authoritative;
+      try {
+        authoritative = await resolvedAdapter.checkAuthoritativePaymentStatus({
+          gatewayOrderId: activeGatewayPayment.gatewayOrderId,
+        });
+      } catch {
+        await PaymentModel.updateOne(
+          { _id: activeGatewayPayment._id },
+          { $set: { reconciliationStatus: 'payment_state_uncertain' } }
+        );
+        await OrderModel.updateOne(
+          { _id: order._id },
+          { $set: { reconciliationStatus: 'payment_state_uncertain' } }
+        );
+        throw new AppError(
+          409,
+          'Unable to verify payment status with provider; order flagged for reconciliation instead of cancelling.',
+          { code: 'PAYMENT_STATE_UNCERTAIN' }
+        );
+      }
+
+      if (authoritative.status === 'captured' && authoritative.payment) {
+        await finalizeCapturedPaymentAtomic({
+          orderId: order._id,
+          paymentId: activeGatewayPayment._id,
+          gatewayOrderId: activeGatewayPayment.gatewayOrderId,
+          providerPayment: authoritative.payment,
+          signatureVerified: false,
+          eventId: null,
+          source: 'cancel_reconciliation',
+          actorId: customerId,
+          now,
+        });
+        throw new AppError(409, 'Payment was already captured for this order; cancellation rejected.', {
+          code: 'ORDER_ALREADY_PAID',
+        });
+      }
+
+      if (authoritative.status === 'authorized' || authoritative.status === 'created') {
+        await PaymentModel.updateOne(
+          { _id: activeGatewayPayment._id },
+          { $set: { reconciliationStatus: 'payment_state_uncertain' } }
+        );
+        await OrderModel.updateOne(
+          { _id: order._id },
+          { $set: { reconciliationStatus: 'payment_state_uncertain' } }
+        );
+        throw new AppError(
+          409,
+          'An authorized or in-flight payment exists at the provider; cancellation deferred pending reconciliation.',
+          { code: 'PAYMENT_STATE_UNCERTAIN' }
+        );
+      }
+    }
+
+    const rel = await resvService.releaseReservationForOrder({
+      orderId: order._id,
+      reason: String(reason || 'customer_cancelled').slice(0, 200),
+      markPaymentFailed: false,
+      actorId: customerId,
+      now,
+    });
+
+    if (activeGatewayPayment) {
+      await PaymentModel.updateOne(
+        { _id: activeGatewayPayment._id, verificationStatus: 'created' },
+        {
+          $set: {
+            verificationStatus: 'failed',
+            failedAt: now,
+            failureCode: 'CUSTOMER_CANCELLED',
+            failureReason: String(reason || 'Order cancelled by customer before payment.').slice(0, 300),
+          },
+        }
+      );
+    }
+
+    return {
+      idempotentReplay: Boolean(rel.idempotentReplay),
+      reservationReleased: Boolean(rel.released),
+      order: rel.order,
+      reservation: rel.reservation,
     };
   }
 
@@ -1215,6 +1828,8 @@ function createPaymentService({
     recordDefinitivePaymentFailureAtomic,
     applyProcessedRefundAtomic,
     createControlledRefund,
+    handleClientPaymentFailure,
+    cancelUnpaidOrderSafely,
   };
 }
 

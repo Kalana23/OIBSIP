@@ -51,6 +51,8 @@ function loadCommerceConfig(env = process.env) {
 
   return Object.freeze({
     paymentsEnabled: parseBoolean(env.PAYMENTS_ENABLED, false),
+    commerceWritesEnabled: parseBoolean(env.COMMERCE_WRITES_ENABLED, false),
+    manualSweepEnabled: parseBoolean(env.RESERVATION_MANUAL_SWEEP_ENABLED, false),
     reservationSweeperEnabled: parseBoolean(env.RESERVATION_SWEEPER_ENABLED, false),
     currency: DEFAULT_COMMERCE_POLICY.currency,
     taxAmountPaise: DEFAULT_COMMERCE_POLICY.taxAmountPaise,

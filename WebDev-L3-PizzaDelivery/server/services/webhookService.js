@@ -1,5 +1,6 @@
 const AppError = require('../utils/appError');
 const { loadPaymentConfig } = require('../config/payment');
+const { PENDING_ATTEMPT_PREFIX } = require('./paymentService');
 
 const SUPPORTED_WEBHOOK_EVENTS = Object.freeze([
   'payment.captured',
@@ -23,16 +24,102 @@ function extractEntity(payload, key) {
 function createWebhookService({
   paymentService,
   PaymentModel,
+  OrderModel = null,
   paymentConfig = loadPaymentConfig(),
 }) {
+  /**
+   * Resolves a local Payment by gatewayOrderId with persistence-race protection (Step 24 Audit D):
+   * - If found immediately, returns it.
+   * - If not found AND a pending_attempt:* record exists locally, queries the provider order:
+   *   - 404 from provider or non-matching foreign receipt -> genuinely unknown foreign order (returns null).
+   *   - Matching local Order receipt/amount/currency -> self-heals gatewayOrderId onto pending_attempt:* atomically!
+   *   - Transient provider error while pending_attempt:* exists -> throws 503 so Razorpay retries safely.
+   */
+  async function resolveLocalPaymentWithRaceGuard(gatewayOrderId, gatewayAdapter) {
+    let localPayment = await PaymentModel.findOne({
+      gateway: 'razorpay',
+      gatewayOrderId,
+    }).lean();
+    if (localPayment) return localPayment;
+
+    const pendingAttemptExists = await PaymentModel.exists({
+      gateway: 'razorpay',
+      verificationStatus: 'pending',
+      gatewayOrderId: { $regex: `^${PENDING_ATTEMPT_PREFIX}` },
+    });
+    if (!pendingAttemptExists) return null;
+
+    let providerOrder = null;
+    try {
+      providerOrder = await gatewayAdapter.getGatewayOrder(gatewayOrderId);
+    } catch (err) {
+      if (err && (err.statusCode === 404 || err.code === 'PROVIDER_ENTITY_NOT_FOUND')) {
+        return null;
+      }
+      throw new AppError(
+        503,
+        'Pending gateway order persistence in progress; retry webhook shortly.',
+        { code: 'WEBHOOK_RETRY_PENDING_ORDER_PERSISTENCE' }
+      );
+    }
+
+    if (providerOrder && providerOrder.receipt && OrderModel) {
+      const matchedOrder = await OrderModel.findOne({
+        orderNumber: providerOrder.receipt,
+      }).lean();
+
+      if (
+        matchedOrder &&
+        providerOrder.amount === matchedOrder.totalAmount &&
+        providerOrder.currency === matchedOrder.currency
+      ) {
+        const healed = await PaymentModel.findOneAndUpdate(
+          {
+            order: matchedOrder._id,
+            gateway: 'razorpay',
+            verificationStatus: 'pending',
+            gatewayOrderId: { $regex: `^${PENDING_ATTEMPT_PREFIX}` },
+          },
+          {
+            $set: {
+              gatewayOrderId,
+              verificationStatus: 'created',
+            },
+          },
+          { returnDocument: 'after' }
+        ).lean();
+        if (healed) return healed;
+
+        // Re-check once in case Phase 3 finished concurrently
+        localPayment = await PaymentModel.findOne({
+          gateway: 'razorpay',
+          gatewayOrderId,
+        }).lean();
+        if (localPayment) return localPayment;
+
+        throw new AppError(
+          503,
+          'Matching order persistence is still in progress; retry webhook shortly.',
+          { code: 'WEBHOOK_RETRY_PENDING_ORDER_PERSISTENCE' }
+        );
+      }
+    }
+
+    // Re-check once in case Phase 3 completed concurrently during provider lookup
+    return PaymentModel.findOne({
+      gateway: 'razorpay',
+      gatewayOrderId,
+    }).lean();
+  }
+
   /**
    * Processes raw-body Razorpay webhook notifications securely:
    * 1. Fails closed (503) when PAYMENTS_ENABLED=false or misconfigured.
    * 2. Verifies HMAC-SHA256 over exact raw Buffer bytes BEFORE parsing JSON.
    * 3. Parses JSON strictly after signature passes.
    * 4. Fetches authoritative payment/refund state from provider before committing mutations.
-   * 5. Guarantees idempotent replay, out-of-order safety, secondary capture detection, and
-   *    non-2xx propagation on transient failures (never falsely acking 200 before durability).
+   * 5. Guarantees idempotent replay, out-of-order safety, secondary capture detection,
+   *    gateway-order-level failure safety, persistence-race self-healing, and non-2xx propagation on transient errors.
    */
   async function processRazorpayWebhook({
     rawBodyBuffer,
@@ -117,15 +204,11 @@ function createWebhookService({
         return { acknowledged: true, status: 'IGNORED_UNKNOWN_ORDER', eventType };
       }
 
-      const localPayment = await PaymentModel.findOne({
-        gateway: 'razorpay',
-        gatewayOrderId,
-      }).lean();
+      const localPayment = await resolveLocalPaymentWithRaceGuard(gatewayOrderId, gatewayAdapter);
       if (!localPayment) {
         return { acknowledged: true, status: 'IGNORED_UNKNOWN_ORDER', eventType };
       }
 
-      // Fetch authoritative state from provider rather than trusting webhook JSON blindly
       let providerPayment = null;
       if (gatewayPaymentId) {
         providerPayment = await gatewayAdapter.getPayment(gatewayPaymentId);
@@ -148,7 +231,7 @@ function createWebhookService({
         paymentId: localPayment._id,
         gatewayOrderId,
         providerPayment,
-        signatureVerified: false, // Webhook signature verified separately; preserve checkout flag
+        signatureVerified: false,
         eventId,
         source: eventType,
         actorId: null,
@@ -165,7 +248,7 @@ function createWebhookService({
       };
     }
 
-    // 2. Definitive payment failure event
+    // 2. Definitive payment failure event (gateway-order-level authoritative verification!)
     if (eventType === 'payment.failed') {
       const paymentEntity = extractEntity(parsed, 'payment');
       const gatewayOrderId =
@@ -178,40 +261,47 @@ function createWebhookService({
         return { acknowledged: true, status: 'IGNORED_UNKNOWN_ORDER', eventType };
       }
 
-      const localPayment = await PaymentModel.findOne({
-        gateway: 'razorpay',
-        gatewayOrderId,
-      }).lean();
+      const localPayment = await resolveLocalPaymentWithRaceGuard(gatewayOrderId, gatewayAdapter);
       if (!localPayment) {
         return { acknowledged: true, status: 'IGNORED_UNKNOWN_ORDER', eventType };
       }
 
-      // Verify authoritative provider state before releasing inventory (guard against stale/forged failure)
       let failureCode = (paymentEntity && paymentEntity.error_code) || 'PAYMENT_FAILED';
       let failureReason =
         (paymentEntity && paymentEntity.error_description) || 'Payment failed at provider.';
 
-      if (gatewayPaymentId) {
-        const providerPayment = await gatewayAdapter.getPayment(gatewayPaymentId);
-        if (providerPayment && (providerPayment.captured || providerPayment.status === 'captured')) {
-          return {
-            acknowledged: true,
-            status: 'OUT_OF_ORDER_IGNORED',
-            eventType,
-            outOfOrderIgnored: true,
-          };
-        }
-        if (providerPayment && providerPayment.status !== 'failed') {
-          return {
-            acknowledged: true,
-            status: 'IGNORED_NON_DEFINITIVE_FAILURE',
-            eventType,
-          };
-        }
-        if (providerPayment) {
-          failureCode = providerPayment.errorCode || failureCode;
-          failureReason = providerPayment.errorDescription || failureReason;
-        }
+      const authOrderStatus = await gatewayAdapter.checkAuthoritativePaymentStatus({
+        gatewayOrderId,
+      });
+
+      if (authOrderStatus.status === 'captured') {
+        return {
+          acknowledged: true,
+          status: 'OUT_OF_ORDER_IGNORED',
+          eventType,
+          outOfOrderIgnored: true,
+        };
+      }
+
+      if (authOrderStatus.status === 'authorized' || authOrderStatus.status === 'created') {
+        return {
+          acknowledged: true,
+          status: 'IGNORED_ACTIVE_PAYMENT_IN_FLIGHT',
+          eventType,
+        };
+      }
+
+      if (authOrderStatus.status !== 'failed') {
+        return {
+          acknowledged: true,
+          status: 'IGNORED_NON_DEFINITIVE_FAILURE',
+          eventType,
+        };
+      }
+
+      if (authOrderStatus.payment) {
+        failureCode = authOrderStatus.payment.errorCode || failureCode;
+        failureReason = authOrderStatus.payment.errorDescription || failureReason;
       }
 
       const result = await paymentService.recordDefinitivePaymentFailureAtomic({
