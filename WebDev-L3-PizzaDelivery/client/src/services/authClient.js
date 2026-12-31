@@ -130,7 +130,14 @@ export function createAuthClient(options = {}) {
 
   async function requestJson(
     path,
-    { method = 'GET', body = undefined, includeCredentials = false, includeCsrf = false, bearerToken = null } = {}
+    {
+      method = 'GET',
+      body = undefined,
+      includeCredentials = false,
+      includeCsrf = false,
+      bearerToken = null,
+      signal = undefined,
+    } = {}
   ) {
     if (!fetchImpl) {
       throw new ApiError('Fetch API is unavailable in this environment.', {
@@ -152,13 +159,20 @@ export function createAuthClient(options = {}) {
 
     let response;
     try {
-      response = await fetchImpl(`${baseUrl}${path}`, {
+      const fetchOpts = {
         method,
         headers,
         credentials: includeCredentials ? 'include' : 'same-origin',
         body: body !== undefined ? JSON.stringify(body) : undefined,
-      });
-    } catch {
+      };
+      if (signal) {
+        fetchOpts.signal = signal;
+      }
+      response = await fetchImpl(`${baseUrl}${path}`, fetchOpts);
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw err;
+      }
       throw new ApiError(
         'Unable to reach the PIZZA RUSH server. Please check your connection and try again.',
         {
@@ -191,7 +205,7 @@ export function createAuthClient(options = {}) {
       throw new ApiError((payload && payload.message) || fallbackMsg, {
         status: response.status,
         code,
-        details: (payload && payload.details) || null,
+        details: (payload && (payload.errors || payload.details)) || null,
       });
     }
 
@@ -501,6 +515,7 @@ export function createAuthClient(options = {}) {
     logout,
     logoutAll,
     authorizedRequest,
+    authorizedFetch: authorizedRequest,
     clearMemorySession,
     subscribe,
     destroy,

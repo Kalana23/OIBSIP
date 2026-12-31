@@ -1,23 +1,60 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { formatCurrency, PIZZA_SIZES } from '../data/previewCatalog';
+import { formatCurrency, resolveProductImage } from '../utils/catalogAssets';
 
 export function ProductCard({ item, onQuickAdd, onSelectDetail }) {
-  const [sizeId, setSizeId] = useState('regular');
-  const activeSize = PIZZA_SIZES.find((s) => s.id === sizeId) || PIZZA_SIZES[0];
-  const displayPrice = item.isPizza
-    ? item.basePricePaise + activeSize.priceDeltaPaise
-    : item.basePricePaise;
+  const isPizza = Boolean(item.isPizza || item.itemKind === 'pizza');
+  const sizeOptions = Array.isArray(item.sizeOptions) ? item.sizeOptions : [];
+
+  const firstAvailableSize = sizeOptions.find((s) => s.isAvailable !== false) || sizeOptions[0] || null;
+  const [selectedSizeId, setSelectedSizeId] = useState(
+    (firstAvailableSize && firstAvailableSize.id) || 'regular'
+  );
+
+  const activeSize =
+    sizeOptions.find((s) => s.id === selectedSizeId) || firstAvailableSize || null;
+
+  const displayPrice =
+    isPizza && activeSize && typeof activeSize.price === 'number'
+      ? activeSize.price
+      : Number(item.basePrice) || 0;
+
+  const selectedSizeAvailable = isPizza
+    ? Boolean(item.isAvailable && activeSize && activeSize.isAvailable !== false)
+    : Boolean(item.isAvailable);
+
+  const effectiveMaxQty =
+    isPizza && activeSize && typeof activeSize.maxOrderableQuantity === 'number'
+      ? activeSize.maxOrderableQuantity
+      : item.maxOrderableQuantity;
+
+  const isLowAvailability =
+    selectedSizeAvailable &&
+    item.inventoryTracked &&
+    typeof effectiveMaxQty === 'number' &&
+    effectiveMaxQty > 0 &&
+    effectiveMaxQty <= 3;
+
+  const imageSrc = resolveProductImage(item.image, {
+    itemKind: item.itemKind,
+    category: item.category,
+  });
+
+  const tagsSummary =
+    Array.isArray(item.tags) && item.tags.length > 0
+      ? item.tags.map((t) => t.replace(/-/g, ' ')).join(' · ')
+      : item.category;
 
   function handleAdd() {
-    onQuickAdd(item, item.isPizza ? activeSize : null);
+    if (!selectedSizeAvailable) return;
+    onQuickAdd(item, isPizza ? activeSize : null);
   }
 
   return (
     <article className="pr-product-card">
       <div className="pr-product-media">
         <img
-          src={item.image}
+          src={imageSrc}
           alt={item.name}
           className="pr-product-img"
           loading="lazy"
@@ -32,10 +69,18 @@ export function ProductCard({ item, onQuickAdd, onSelectDetail }) {
           )}
           <span
             className={`pr-heat-badge ${
-              item.available ? 'pr-heat-badge--avail' : 'pr-heat-badge--out'
+              !selectedSizeAvailable
+                ? 'pr-heat-badge--out'
+                : isLowAvailability
+                  ? 'pr-heat-badge--fire'
+                  : 'pr-heat-badge--avail'
             }`}
           >
-            {item.available ? 'Fresh to Order' : 'Out of Stock'}
+            {!selectedSizeAvailable
+              ? 'Out of Stock'
+              : isLowAvailability
+                ? `Only ${effectiveMaxQty} Left`
+                : 'Fresh to Order'}
           </span>
         </div>
       </div>
@@ -43,26 +88,34 @@ export function ProductCard({ item, onQuickAdd, onSelectDetail }) {
       <div className="pr-product-body">
         <div className="pr-product-title-row">
           <h3 className="pr-product-title">{item.name}</h3>
-          <span className="pr-product-price">{formatCurrency(displayPrice)}</span>
+          <span className="pr-product-price">{formatCurrency(displayPrice, item.currency)}</span>
         </div>
 
         <p className="pr-product-desc">{item.description}</p>
 
-        <p className="pr-product-ingredients">{item.ingredientsSummary}</p>
+        <p className="pr-product-ingredients" style={{ textTransform: 'capitalize' }}>
+          {tagsSummary}
+        </p>
 
-        {item.isPizza && (
+        {isPizza && sizeOptions.length > 0 && (
           <div className="pr-size-pills" role="group" aria-label={`Select size for ${item.name}`}>
-            {PIZZA_SIZES.map((sz) => (
-              <button
-                key={sz.id}
-                type="button"
-                className={`pr-size-pill ${sizeId === sz.id ? 'pr-size-pill--active' : ''}`}
-                aria-pressed={sizeId === sz.id}
-                onClick={() => setSizeId(sz.id)}
-              >
-                {sz.shortLabel}
-              </button>
-            ))}
+            {sizeOptions.map((sz) => {
+              const szAvailable = sz.isAvailable !== false && item.isAvailable !== false;
+              return (
+                <button
+                  key={sz.id}
+                  type="button"
+                  className={`pr-size-pill ${
+                    activeSize && activeSize.id === sz.id ? 'pr-size-pill--active' : ''
+                  }`}
+                  aria-pressed={Boolean(activeSize && activeSize.id === sz.id)}
+                  disabled={!szAvailable}
+                  onClick={() => setSelectedSizeId(sz.id)}
+                >
+                  {sz.shortLabel}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -71,10 +124,10 @@ export function ProductCard({ item, onQuickAdd, onSelectDetail }) {
             type="button"
             className="pr-btn pr-btn--primary pr-btn--sm"
             style={{ flex: 1 }}
-            disabled={!item.available}
+            disabled={!selectedSizeAvailable}
             onClick={handleAdd}
           >
-            {item.available ? 'Add to Cart' : 'Unavailable'}
+            {selectedSizeAvailable ? 'Add to Cart' : 'Unavailable'}
           </button>
 
           {onSelectDetail ? (

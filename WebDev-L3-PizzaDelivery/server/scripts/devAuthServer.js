@@ -17,6 +17,7 @@ const AuthTokenBase = require('../models/AuthToken');
 const AuthSessionBase = require('../models/AuthSession');
 const PizzaBase = require('../models/Pizza');
 const IngredientBase = require('../models/Ingredient');
+const StockMovementBase = require('../models/StockMovement');
 const { createApp } = require('../app');
 const { loadAuthConfig } = require('../config/auth');
 const { loadEmailConfig } = require('../config/email');
@@ -345,6 +346,7 @@ async function startLocalDevAuthServer(options = {}) {
   const AuthSessionModel = connection.model('AuthSession', AuthSessionBase.schema);
   const PizzaModel = connection.model('Pizza', PizzaBase.schema);
   const IngredientModel = connection.model('Ingredient', IngredientBase.schema);
+  const StockMovementModel = connection.model('StockMovement', StockMovementBase.schema);
 
   const jwtSecret = getOrCreateLocalJwtSecret();
   const authConfig = loadAuthConfig({
@@ -434,6 +436,7 @@ async function startLocalDevAuthServer(options = {}) {
       AuthSession: AuthSessionModel,
       Pizza: PizzaModel,
       Ingredient: IngredientModel,
+      StockMovement: StockMovementModel,
     },
     emailService,
     emailDispatcher,

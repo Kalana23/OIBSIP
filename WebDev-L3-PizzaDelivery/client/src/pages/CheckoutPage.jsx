@@ -3,11 +3,11 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { useCart } from '../context/useCart';
 import { AlertBanner } from '../components/AlertBanner';
-import { formatCurrency } from '../data/previewCatalog';
+import { formatCurrency } from '../utils/catalogAssets';
 
 export function CheckoutPage() {
   const { user } = useAuth();
-  const { items, subtotalPaise, deliveryFeePaise, totalPaise } = useCart();
+  const { items, subtotalPaise, totalPaise, hasLegacyPreviewItems } = useCart();
 
   const [customerName, setCustomerName] = useState((user && user.fullName) || '');
   const [phone, setPhone] = useState('');
@@ -23,7 +23,7 @@ export function CheckoutPage() {
           <span className="pr-eyebrow">PIZZA RUSH &bull; Checkout</span>
           <h1 className="pr-section-title">Delivery &amp; Payment Preview</h1>
           <p className="pr-section-subtitle">
-            Structured delivery and order summary interface prepared for upcoming backend order
+            Structured delivery and order summary interface prepared for Phase 05 backend order
             creation and hosted payment gateway integration.
           </p>
         </div>
@@ -32,16 +32,21 @@ export function CheckoutPage() {
 
       <AlertBanner variant="warning" title="Order & Payment Processing Not Yet Active">
         Backend order submission, inventory reservation transactions, and hosted Razorpay/Stripe
-        payment verification are scheduled for the upcoming e-commerce phase. This checkout screen
-        operates strictly in preview mode—no payment details are collected and no real order is
-        submitted.
+        payment verification are scheduled for Phase 05. This checkout screen operates strictly in
+        preview mode—no payment details are collected and no real order is submitted.
       </AlertBanner>
+
+      {hasLegacyPreviewItems && (
+        <AlertBanner variant="error" title="Legacy Preview Items Cannot Proceed">
+          Remove legacy preview items in your cart and reselect live products from the menu.
+        </AlertBanner>
+      )}
 
       {items.length === 0 ? (
         <div className="pr-glass-card pr-empty-state">
           <h2 style={{ fontSize: '22px', marginBottom: '8px' }}>No items selected for checkout</h2>
           <p className="pr-muted" style={{ marginBottom: '18px' }}>
-            Add items from the preview menu or pizza builder to inspect the checkout summary.
+            Add items from the live menu or pizza builder to inspect the checkout summary.
           </p>
           <Link to="/menu" className="pr-btn pr-btn--primary">
             Explore Menu
@@ -149,7 +154,7 @@ export function CheckoutPage() {
               <p className="pr-muted" style={{ fontSize: '13.5px' }}>
                 For PCI security, PIZZA RUSH never collects raw card numbers or CVV directly in
                 application forms. Approved hosted payment checkout (Razorpay/Stripe with server
-                signature verification) will connect here in the payment integration phase.
+                signature verification) will connect here in Phase 05.
               </p>
             </div>
           </form>
@@ -181,7 +186,7 @@ export function CheckoutPage() {
                     )}
                   </div>
                   <span style={{ color: 'var(--pr-gold)', fontWeight: 700 }}>
-                    {formatCurrency(item.unitPricePaise * item.quantity)}
+                    {formatCurrency(item.unitPricePaise * item.quantity, item.currency)}
                   </span>
                 </div>
               ))}
@@ -189,12 +194,12 @@ export function CheckoutPage() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span className="pr-muted">Subtotal</span>
+                <span className="pr-muted">Items Subtotal</span>
                 <span>{formatCurrency(subtotalPaise)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span className="pr-muted">Preview Delivery Fee</span>
-                <span>{formatCurrency(deliveryFeePaise)}</span>
+                <span className="pr-muted">Taxes &amp; Delivery</span>
+                <span className="pr-muted">Calculated in Phase 05</span>
               </div>
               <div
                 style={{
@@ -207,7 +212,7 @@ export function CheckoutPage() {
                   color: 'var(--pr-gold)',
                 }}
               >
-                <span>Estimated Total</span>
+                <span>Subtotal</span>
                 <span>{formatCurrency(totalPaise)}</span>
               </div>
             </div>

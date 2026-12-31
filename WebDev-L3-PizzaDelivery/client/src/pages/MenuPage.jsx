@@ -1,24 +1,135 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useCart } from '../context/useCart';
+import { useCatalogClient } from '../context/useCatalogClient';
 import { useToast } from '../context/useToast';
 import { ProductCard } from '../components/ProductCard';
 import { ProductDetailModal } from '../components/ProductDetailModal';
-import { PREVIEW_CATEGORIES, PREVIEW_MENU_ITEMS } from '../data/previewCatalog';
+import { AlertBanner } from '../components/AlertBanner';
+import { buildCatalogCartKey } from '../utils/cartKeys';
+import { resolveProductImage } from '../utils/catalogAssets';
+
+const PAGE_LIMIT = 12;
+const SEARCH_DEBOUNCE_MS = 280;
 
 export function MenuPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get('category') || 'all';
-  const [activeCategory, setActiveCategory] = useState(initialCategory);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState('featured');
-  const [selectedProduct, setSelectedProduct] = useState(null);
 
+  const catalogClient = useCatalogClient();
   const { addItem, openDrawer } = useCart();
   const { pushToast } = useToast();
 
+  const [meta, setMeta] = useState(null);
+  const [activeCategory, setActiveCategory] = useState(initialCategory);
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [heatLevel, setHeatLevel] = useState('all');
+  const [featuredOnly, setFeaturedOnly] = useState(false);
+  const [includeUnavailable, setIncludeUnavailable] = useState(true);
+  const [sortBy, setSortBy] = useState('featured');
+  const [page, setPage] = useState(1);
+
+  const [items, setItems] = useState([]);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: PAGE_LIMIT,
+    totalItems: 0,
+    totalPages: 0,
+    hasNextPage: false,
+    hasPrevPage: false,
+  });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryTick, setRetryTick] = useState(0);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+
+  const requestSeqRef = useRef(0);
+
+  // Debounce text search before hitting GET /api/pizzas
+  useEffect(() => {
+    const trimmed = searchInput.trim().slice(0, 80);
+    if (trimmed === debouncedSearch) return undefined;
+    const timer = setTimeout(() => {
+      setDebouncedSearch(trimmed);
+      setPage(1);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput, debouncedSearch]);
+
+  // Load canonical server-owned catalog metadata
+  useEffect(() => {
+    const controller = new AbortController();
+    catalogClient
+      .getCatalogMeta({ signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setMeta(data);
+      })
+      .catch(() => {
+        // Non-fatal: main list fetch handles user-facing error banner
+      });
+    return () => controller.abort();
+  }, [catalogClient]);
+
+  // Fetch server-filtered, sorted, paginated catalog items with latest-request-wins guard
+  useEffect(() => {
+    const controller = new AbortController();
+    const seq = ++requestSeqRef.current;
+
+    Promise.resolve()
+      .then(() => {
+        if (controller.signal.aborted || seq !== requestSeqRef.current) return null;
+        setLoading(true);
+        setError('');
+        return catalogClient.listPizzas(
+          {
+            category: activeCategory,
+            search: debouncedSearch,
+            featured: featuredOnly ? true : undefined,
+            heatLevel: heatLevel !== 'all' ? heatLevel : undefined,
+            sort: sortBy,
+            includeUnavailable,
+            page,
+            limit: PAGE_LIMIT,
+          },
+          { signal: controller.signal }
+        );
+      })
+      .then((data) => {
+        if (!data || controller.signal.aborted || seq !== requestSeqRef.current) return;
+        setItems(Array.isArray(data && data.items) ? data.items : []);
+        if (data && data.pagination) {
+          setPagination(data.pagination);
+        }
+      })
+      .catch((err) => {
+        if (err && err.name === 'AbortError') return;
+        if (seq !== requestSeqRef.current) return;
+        setError((err && err.message) || 'Unable to load menu items right now. Please try again.');
+        setItems([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && seq === requestSeqRef.current) {
+          setLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [
+    catalogClient,
+    activeCategory,
+    debouncedSearch,
+    featuredOnly,
+    heatLevel,
+    sortBy,
+    includeUnavailable,
+    page,
+    retryTick,
+  ]);
+
   function selectCategory(categoryId) {
     setActiveCategory(categoryId);
+    setPage(1);
     if (categoryId === 'all') {
       setSearchParams({});
     } else {
@@ -26,52 +137,44 @@ export function MenuPage() {
     }
   }
 
-  const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = PREVIEW_MENU_ITEMS.filter((item) => {
-      const matchesCategory =
-        activeCategory === 'all' ||
-        item.category === activeCategory ||
-        (Array.isArray(item.tags) && item.tags.includes(activeCategory));
-
-      const matchesSearch =
-        !q ||
-        item.name.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.ingredientsSummary.toLowerCase().includes(q);
-
-      return matchesCategory && matchesSearch;
-    });
-
-    if (sortBy === 'price-asc') {
-      return [...list].sort((a, b) => a.basePricePaise - b.basePricePaise);
-    }
-    if (sortBy === 'price-desc') {
-      return [...list].sort((a, b) => b.basePricePaise - a.basePricePaise);
-    }
-    if (sortBy === 'name') {
-      return [...list].sort((a, b) => a.name.localeCompare(b.name));
-    }
-    return list;
-  }, [activeCategory, searchQuery, sortBy]);
+  function resetAllFilters() {
+    setSearchInput('');
+    setDebouncedSearch('');
+    setHeatLevel('all');
+    setFeaturedOnly(false);
+    setIncludeUnavailable(true);
+    setSortBy('featured');
+    selectCategory('all');
+  }
 
   function handleQuickAdd(item, selectedSize = null) {
-    const sizeLabel = selectedSize ? selectedSize.label : item.isPizza ? 'Regular (9")' : null;
-    const sizeKey = selectedSize ? selectedSize.id : 'regular';
-    const unitPricePaise = selectedSize
-      ? item.basePricePaise + selectedSize.priceDeltaPaise
-      : item.basePricePaise;
+    const isPizza = Boolean(item.isPizza || item.itemKind === 'pizza');
+    const sizeId = isPizza && selectedSize ? selectedSize.id : null;
+    const sizeLabel = isPizza && selectedSize ? selectedSize.label : null;
+    const unitPricePaise =
+      isPizza && selectedSize && typeof selectedSize.price === 'number'
+        ? selectedSize.price
+        : item.basePrice;
+    const maxOrderableQuantity =
+      isPizza && selectedSize ? selectedSize.maxOrderableQuantity : item.maxOrderableQuantity;
 
     addItem({
-      cartKey: `${item.id}:${sizeKey}`,
+      itemType: 'catalog',
+      cartKey: buildCatalogCartKey(item.id, sizeId),
       productId: item.id,
+      slug: item.slug,
+      itemKind: item.itemKind,
       name: item.name,
-      image: item.image,
+      imageKey: item.image,
+      image: resolveProductImage(item.image, { itemKind: item.itemKind, category: item.category }),
+      sizeId,
       sizeLabel,
-      customizationSummary: item.ingredientsSummary,
+      customizationSummary: item.description,
       unitPricePaise,
+      currency: item.currency || 'INR',
       quantity: 1,
-      isPreviewItem: true,
+      inventoryTracked: Boolean(item.inventoryTracked),
+      maxOrderableQuantity,
     });
     pushToast({
       title: 'Added to Cart',
@@ -81,19 +184,37 @@ export function MenuPage() {
     openDrawer();
   }
 
+  const categoryTabs = [
+    { id: 'all', label: 'All Items' },
+    ...(meta && Array.isArray(meta.categories) ? meta.categories : []),
+  ];
+  const heatOptions = (meta && Array.isArray(meta.heatLevels) && meta.heatLevels) || [
+    'None',
+    'Mild',
+    'Medium',
+    'Hot',
+    'Extra Hot',
+  ];
+
+  const hasActiveFilters =
+    activeCategory !== 'all' ||
+    Boolean(debouncedSearch) ||
+    heatLevel !== 'all' ||
+    featuredOnly ||
+    !includeUnavailable;
+
   return (
     <div className="pr-container pr-section--compact">
       <div className="pr-section-head">
         <div>
-          <span className="pr-eyebrow">PIZZA RUSH &bull; Menu</span>
+          <span className="pr-eyebrow">PIZZA RUSH &bull; Live Menu</span>
           <h1 className="pr-section-title">Signature Pizzas &amp; Pairings</h1>
           <p className="pr-section-subtitle">
-            Explore handcrafted pizzas, oven-baked sides, chilled drinks, and desserts. Displayed
-            items and INR pricing are shown in menu preview mode.
+            Explore handcrafted pizzas, oven-baked sides, chilled drinks, and desserts with live
+            kitchen availability and server-verified INR pricing.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className="pr-preview-tag">Menu Preview</span>
           <Link to="/build-pizza" className="pr-btn pr-btn--primary pr-btn--sm">
             Build Custom Pizza
           </Link>
@@ -101,21 +222,43 @@ export function MenuPage() {
       </div>
 
       <div className="pr-filter-bar">
-        <div style={{ flex: '1 1 280px', maxWidth: '420px' }}>
+        <div style={{ flex: '1 1 260px', maxWidth: '380px' }}>
           <label htmlFor="menu-search" className="sr-only">
             Search pizzas or ingredients
           </label>
           <input
             id="menu-search"
             type="search"
+            maxLength={80}
             className="pr-input"
             placeholder="Search pizzas, toppings, or sides..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
           />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <label htmlFor="menu-heat" className="sr-only">
+            Filter by heat level
+          </label>
+          <select
+            id="menu-heat"
+            className="pr-select"
+            style={{ width: 'auto' }}
+            value={heatLevel}
+            onChange={(e) => {
+              setHeatLevel(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="all">All Heat Levels</option>
+            {heatOptions.map((lvl) => (
+              <option key={lvl} value={lvl}>
+                Heat: {lvl}
+              </option>
+            ))}
+          </select>
+
           <label htmlFor="menu-sort" className="pr-muted" style={{ fontSize: '13px' }}>
             Sort by
           </label>
@@ -124,18 +267,63 @@ export function MenuPage() {
             className="pr-select"
             style={{ width: 'auto' }}
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
+            onChange={(e) => {
+              setSortBy(e.target.value);
+              setPage(1);
+            }}
           >
             <option value="featured">Featured</option>
-            <option value="price-asc">Price: Low to High</option>
-            <option value="price-desc">Price: High to Low</option>
+            <option value="price_asc">Price: Low to High</option>
+            <option value="price_desc">Price: High to Low</option>
             <option value="name">Name (A–Z)</option>
           </select>
+
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '13px',
+              color: 'var(--pr-cream)',
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={featuredOnly}
+              onChange={(e) => {
+                setFeaturedOnly(e.target.checked);
+                setPage(1);
+              }}
+            />
+            Featured only
+          </label>
+
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '13px',
+              color: 'var(--pr-cream)',
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={!includeUnavailable}
+              onChange={(e) => {
+                setIncludeUnavailable(!e.target.checked);
+                setPage(1);
+              }}
+            />
+            Available only
+          </label>
         </div>
       </div>
 
       <div className="pr-chip-row" role="tablist" aria-label="Menu categories">
-        {PREVIEW_CATEGORIES.map((cat) => (
+        {categoryTabs.map((cat) => (
           <button
             key={cat.id}
             type="button"
@@ -149,34 +337,93 @@ export function MenuPage() {
         ))}
       </div>
 
-      {filteredItems.length === 0 ? (
+      {loading ? (
+        <div className="pr-product-grid" aria-busy="true" role="status">
+          {[1, 2, 3, 4].map((n) => (
+            <div key={n} className="pr-glass-card" style={{ minHeight: '300px', opacity: 0.45 }}>
+              <p className="pr-muted">Loading menu items...</p>
+            </div>
+          ))}
+        </div>
+      ) : error ? (
         <div className="pr-glass-card pr-empty-state">
-          <h2 style={{ fontSize: '22px', marginBottom: '8px' }}>No matching menu items</h2>
-          <p className="pr-muted" style={{ marginBottom: '18px' }}>
-            Try clearing your search term or switching back to all categories.
-          </p>
+          <AlertBanner variant="error" title="Could Not Load Menu">
+            {error}
+          </AlertBanner>
           <button
             type="button"
             className="pr-btn pr-btn--secondary"
-            onClick={() => {
-              setSearchQuery('');
-              selectCategory('all');
-            }}
+            onClick={() => setRetryTick((t) => t + 1)}
           >
-            Reset Filters
+            Try Again
           </button>
         </div>
-      ) : (
-        <div className="pr-product-grid">
-          {filteredItems.map((item) => (
-            <ProductCard
-              key={item.id}
-              item={item}
-              onQuickAdd={handleQuickAdd}
-              onSelectDetail={setSelectedProduct}
-            />
-          ))}
+      ) : items.length === 0 ? (
+        <div className="pr-glass-card pr-empty-state">
+          <h2 style={{ fontSize: '22px', marginBottom: '8px' }}>
+            {hasActiveFilters ? 'No matching menu items' : 'Menu catalog is currently empty'}
+          </h2>
+          <p className="pr-muted" style={{ marginBottom: '18px' }}>
+            {hasActiveFilters
+              ? 'Try clearing your search term or resetting your filters.'
+              : 'No active menu items are currently published in the connected database.'}
+          </p>
+          {hasActiveFilters ? (
+            <button type="button" className="pr-btn pr-btn--secondary" onClick={resetAllFilters}>
+              Reset Filters
+            </button>
+          ) : (
+            <Link to="/build-pizza" className="pr-btn pr-btn--primary">
+              Open Pizza Studio
+            </Link>
+          )}
         </div>
+      ) : (
+        <>
+          <div className="pr-product-grid">
+            {items.map((item) => (
+              <ProductCard
+                key={item.id}
+                item={item}
+                onQuickAdd={handleQuickAdd}
+                onSelectDetail={setSelectedProduct}
+              />
+            ))}
+          </div>
+
+          {pagination.totalPages > 1 && (
+            <nav
+              aria-label="Menu pagination"
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                gap: '12px',
+                marginTop: '28px',
+              }}
+            >
+              <button
+                type="button"
+                className="pr-btn pr-btn--secondary pr-btn--sm"
+                disabled={!pagination.hasPrevPage}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <span className="pr-muted" style={{ fontSize: '13.5px' }}>
+                Page {pagination.page} of {pagination.totalPages} ({pagination.totalItems} items)
+              </span>
+              <button
+                type="button"
+                className="pr-btn pr-btn--secondary pr-btn--sm"
+                disabled={!pagination.hasNextPage}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </button>
+            </nav>
+          )}
+        </>
       )}
 
       <ProductDetailModal
@@ -185,7 +432,7 @@ export function MenuPage() {
         onAddToCart={(cartItem) => {
           addItem(cartItem);
           pushToast({
-            title: 'Added to Preview Cart',
+            title: 'Added to Cart',
             message: `${cartItem.name} added to your order.`,
             variant: 'success',
           });

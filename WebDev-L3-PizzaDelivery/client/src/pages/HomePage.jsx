@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/useCart';
+import { useCatalogClient } from '../context/useCatalogClient';
 import { useToast } from '../context/useToast';
 import { ProductCard } from '../components/ProductCard';
 import { ProductDetailModal } from '../components/ProductDetailModal';
+import { AlertBanner } from '../components/AlertBanner';
+import { buildCatalogCartKey } from '../utils/cartKeys';
 import {
-  PREVIEW_CATEGORIES,
-  PREVIEW_MENU_ITEMS,
-  VISUAL_ASSETS,
-} from '../data/previewCatalog';
+  BRAND_VISUAL_ASSETS,
+  CATEGORY_VISUAL_META,
+  resolveProductImage,
+} from '../utils/catalogAssets';
 
 const EMBER_PARTICLES = [
   { id: 'e1', left: '54%', bottom: '18%', size: 4, delay: '0s', duration: '6.2s' },
@@ -23,14 +26,59 @@ const EMBER_PARTICLES = [
 
 export function HomePage() {
   const { addItem, openDrawer } = useCart();
+  const catalogClient = useCatalogClient();
   const { pushToast } = useToast();
   const navigate = useNavigate();
+
   const [pointerShift, setPointerShift] = useState({ x: 0, y: 0 });
   const [scrollDepth, setScrollDepth] = useState(0);
   const [selectedProduct, setSelectedProduct] = useState(null);
 
-  const featuredPizzas = PREVIEW_MENU_ITEMS.filter((item) => item.featured);
-  const browseCategories = PREVIEW_CATEGORIES.filter((cat) => cat.id !== 'all');
+  const [categories, setCategories] = useState([]);
+  const [featuredPizzas, setFeaturedPizzas] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
+
+  const loadHomeCatalog = useCallback(
+    (signal) => {
+      setLoading(true);
+      setLoadError('');
+
+      return Promise.all([
+        catalogClient.getCatalogMeta({ signal }),
+        catalogClient.listPizzas({ featured: true, sort: 'featured', limit: 6 }, { signal }),
+      ])
+        .then(([metaData, pizzasData]) => {
+          if (signal && signal.aborted) return;
+          setCategories(Array.isArray(metaData && metaData.categories) ? metaData.categories : []);
+          setFeaturedPizzas(Array.isArray(pizzasData && pizzasData.items) ? pizzasData.items : []);
+        })
+        .catch((err) => {
+          if (err && err.name === 'AbortError') return;
+          setLoadError(
+            (err && err.message) || 'Unable to load the live menu right now. Please try again.'
+          );
+          setFeaturedPizzas([]);
+        })
+        .finally(() => {
+          if (!signal || !signal.aborted) {
+            setLoading(false);
+          }
+        });
+    },
+    [catalogClient]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.resolve().then(() => {
+      if (!controller.signal.aborted) {
+        loadHomeCatalog(controller.signal);
+      }
+    });
+    return () => controller.abort();
+  }, [loadHomeCatalog, retryCount]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -55,22 +103,33 @@ export function HomePage() {
   }
 
   function handleQuickAdd(item, selectedSize = null) {
-    const sizeLabel = selectedSize ? selectedSize.label : item.isPizza ? 'Regular (9")' : null;
-    const sizeKey = selectedSize ? selectedSize.id : 'regular';
-    const unitPricePaise = selectedSize
-      ? item.basePricePaise + selectedSize.priceDeltaPaise
-      : item.basePricePaise;
+    const isPizza = Boolean(item.isPizza || item.itemKind === 'pizza');
+    const sizeId = isPizza && selectedSize ? selectedSize.id : null;
+    const sizeLabel = isPizza && selectedSize ? selectedSize.label : null;
+    const unitPricePaise =
+      isPizza && selectedSize && typeof selectedSize.price === 'number'
+        ? selectedSize.price
+        : item.basePrice;
+    const maxOrderableQuantity =
+      isPizza && selectedSize ? selectedSize.maxOrderableQuantity : item.maxOrderableQuantity;
 
     addItem({
-      cartKey: `${item.id}:${sizeKey}`,
+      itemType: 'catalog',
+      cartKey: buildCatalogCartKey(item.id, sizeId),
       productId: item.id,
+      slug: item.slug,
+      itemKind: item.itemKind,
       name: item.name,
-      image: item.image,
+      imageKey: item.image,
+      image: resolveProductImage(item.image, { itemKind: item.itemKind, category: item.category }),
+      sizeId,
       sizeLabel,
-      customizationSummary: item.ingredientsSummary,
+      customizationSummary: item.description,
       unitPricePaise,
+      currency: item.currency || 'INR',
       quantity: 1,
-      isPreviewItem: true,
+      inventoryTracked: Boolean(item.inventoryTracked),
+      maxOrderableQuantity,
     });
     pushToast({
       title: 'Added to Cart',
@@ -81,6 +140,7 @@ export function HomePage() {
   }
 
   const deconstructedShift = Math.max(-18, Math.min(18, (scrollDepth - 700) * 0.03));
+  const spotlightPizza = featuredPizzas[0] || null;
 
   return (
     <div className="pr-inferno-home">
@@ -93,7 +153,6 @@ export function HomePage() {
       >
         <div className="pr-hero-ambient" aria-hidden="true" />
 
-        {/* Full-bleed seamless right-side pizza artwork blending into #080808 */}
         <div
           className="pr-hero-backdrop-art"
           aria-hidden="true"
@@ -102,7 +161,7 @@ export function HomePage() {
           }}
         >
           <img
-            src={VISUAL_ASSETS.heroPizza}
+            src={BRAND_VISUAL_ASSETS.heroPizza}
             alt=""
             className="pr-hero-backdrop-img"
             fetchPriority="high"
@@ -110,7 +169,6 @@ export function HomePage() {
           <div className="pr-hero-backdrop-mask" />
         </div>
 
-        {/* Subtle warm floating embers and flour flecks */}
         <div className="pr-ember-field" aria-hidden="true">
           {EMBER_PARTICLES.map((ember) => (
             <span
@@ -161,7 +219,7 @@ export function HomePage() {
             <div className="pr-hero-spotlight-caption">
               <span className="pr-spotlight-dot" />
               <div>
-                <strong>Inferno Cupped Pepperoni</strong>
+                <strong>{spotlightPizza ? spotlightPizza.name : 'Stone-Baked Artisan Craft'}</strong>
                 <span>Blistered crust &bull; Melted mozzarella &bull; Fresh basil</span>
               </div>
             </div>
@@ -169,7 +227,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* SCENE 02 — EXPLORE OUR MENU (VISUAL FOOD CATEGORIES) */}
+      {/* SCENE 02 — EXPLORE OUR MENU (SERVER-OWNED CATEGORIES) */}
       <section className="pr-section" aria-labelledby="categories-heading">
         <div className="pr-container">
           <div className="pr-section-head">
@@ -188,33 +246,54 @@ export function HomePage() {
             </Link>
           </div>
 
-          <div className="pr-visual-cat-grid">
-            {browseCategories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                className="pr-visual-cat-card"
-                onClick={() => navigate(`/menu?category=${cat.id}`)}
-              >
-                <img
-                  src={cat.image}
-                  alt={cat.label}
-                  className="pr-visual-cat-img"
-                  loading="lazy"
-                  decoding="async"
+          {loading ? (
+            <div className="pr-visual-cat-grid" aria-busy="true" aria-label="Loading categories">
+              {[1, 2, 3, 4].map((n) => (
+                <div
+                  key={n}
+                  className="pr-visual-cat-card"
+                  style={{ minHeight: '140px', opacity: 0.45 }}
                 />
-                <div className="pr-visual-cat-overlay" aria-hidden="true" />
-                <div className="pr-visual-cat-content">
-                  <span className="pr-visual-cat-title">{cat.label}</span>
-                  <span className="pr-visual-cat-desc">{cat.description}</span>
-                </div>
-              </button>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : categories.length > 0 ? (
+            <div className="pr-visual-cat-grid">
+              {categories.map((cat) => {
+                const visual = CATEGORY_VISUAL_META[cat.id] || {};
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className="pr-visual-cat-card"
+                    onClick={() => navigate(`/menu?category=${cat.id}`)}
+                  >
+                    <img
+                      src={visual.image || BRAND_VISUAL_ASSETS.heroPizza}
+                      alt={cat.label}
+                      className="pr-visual-cat-img"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                    <div className="pr-visual-cat-overlay" aria-hidden="true" />
+                    <div className="pr-visual-cat-content">
+                      <span className="pr-visual-cat-title">{cat.label}</span>
+                      <span className="pr-visual-cat-desc">
+                        {visual.description || 'Explore this category'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="pr-glass-card pr-empty-state">
+              <p className="pr-muted">Menu categories will appear once connected to the API.</p>
+            </div>
+          )}
         </div>
       </section>
 
-      {/* SCENE 03 — SIGNATURE PIZZAS */}
+      {/* SCENE 03 — SIGNATURE PIZZAS (LIVE DATABASE-DRIVEN FEATURED CATALOG) */}
       <section
         id="signature-pizzas"
         className="pr-section pr-section--band"
@@ -236,16 +315,57 @@ export function HomePage() {
             </Link>
           </div>
 
-          <div className="pr-product-grid">
-            {featuredPizzas.map((item) => (
-              <ProductCard
-                key={item.id}
-                item={item}
-                onQuickAdd={handleQuickAdd}
-                onSelectDetail={setSelectedProduct}
-              />
-            ))}
-          </div>
+          {loading ? (
+            <div className="pr-product-grid" aria-busy="true" role="status">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="pr-glass-card" style={{ minHeight: '320px', opacity: 0.45 }}>
+                  <p className="pr-muted">Loading signature pizza...</p>
+                </div>
+              ))}
+            </div>
+          ) : loadError ? (
+            <div className="pr-glass-card pr-empty-state">
+              <AlertBanner variant="error" title="Unable to Load Featured Menu">
+                {loadError}
+              </AlertBanner>
+              <button
+                type="button"
+                className="pr-btn pr-btn--secondary"
+                onClick={() => setRetryCount((c) => c + 1)}
+              >
+                Retry Loading Menu
+              </button>
+            </div>
+          ) : featuredPizzas.length === 0 ? (
+            <div className="pr-glass-card pr-empty-state">
+              <h3 style={{ fontSize: '22px', marginBottom: '8px' }}>
+                Signature Menu Preparing in the Kitchen
+              </h3>
+              <p className="pr-muted" style={{ marginBottom: '18px' }}>
+                No featured products are currently published in the connected catalog. Check the
+                full menu or customize a pizza in our studio once catalog seeding is activated.
+              </p>
+              <div className="pr-inline-actions" style={{ justifyContent: 'center' }}>
+                <Link to="/menu" className="pr-btn pr-btn--secondary">
+                  Browse Full Menu
+                </Link>
+                <Link to="/build-pizza" className="pr-btn pr-btn--primary">
+                  Open Pizza Studio
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="pr-product-grid">
+              {featuredPizzas.map((item) => (
+                <ProductCard
+                  key={item.id}
+                  item={item}
+                  onQuickAdd={handleQuickAdd}
+                  onSelectDetail={setSelectedProduct}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
@@ -288,7 +408,7 @@ export function HomePage() {
             <div className="pr-masterpiece-stage">
               <div className="pr-masterpiece-glow" aria-hidden="true" />
               <img
-                src={VISUAL_ASSETS.deconstructedPizza}
+                src={BRAND_VISUAL_ASSETS.deconstructedPizza}
                 alt="Deconstructed floating pizza layers displaying artisan crust, tomato sauce, melted mozzarella, pepperoni, and fresh basil"
                 className="pr-masterpiece-img"
                 style={{ transform: `translate3d(0, ${deconstructedShift}px, 0)` }}
@@ -307,7 +427,7 @@ export function HomePage() {
             <div className="pr-editorial-media">
               <figure className="pr-editorial-photo pr-editorial-photo--primary">
                 <img
-                  src={VISUAL_ASSETS.brandOven}
+                  src={BRAND_VISUAL_ASSETS.brandOven}
                   alt="Freshly baked blistered pizza lifted on a wooden peel from a glowing brick oven"
                   loading="lazy"
                   decoding="async"
@@ -315,7 +435,7 @@ export function HomePage() {
               </figure>
               <figure className="pr-editorial-photo pr-editorial-photo--secondary">
                 <img
-                  src={VISUAL_ASSETS.chefDough}
+                  src={BRAND_VISUAL_ASSETS.chefDough}
                   alt="Chef with flour-dusted hands stretching fresh artisan pizza dough"
                   loading="lazy"
                   decoding="async"

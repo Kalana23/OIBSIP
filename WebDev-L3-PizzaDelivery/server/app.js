@@ -8,6 +8,7 @@ const AuthTokenDefaultModel = require('./models/AuthToken');
 const AuthSessionDefaultModel = require('./models/AuthSession');
 const PizzaDefaultModel = require('./models/Pizza');
 const IngredientDefaultModel = require('./models/Ingredient');
+const StockMovementDefaultModel = require('./models/StockMovement');
 const { createEmailService } = require('./services/emailService');
 const { createBoundedEmailDispatcher } = require('./utils/emailDispatcher');
 const { createAuthService } = require('./services/authService');
@@ -23,6 +24,11 @@ const { createCatalogRouter } = require('./routes/catalogRoutes');
 const { createBuilderService } = require('./services/builderService');
 const { createBuilderController } = require('./controllers/builderController');
 const { createBuilderRouter } = require('./routes/builderRoutes');
+const { createAdminCatalogService } = require('./services/adminCatalogService');
+const { createInventoryService } = require('./services/inventoryService');
+const { createAdminCatalogController } = require('./controllers/adminCatalogController');
+const { createInventoryController } = require('./controllers/inventoryController');
+const { createAdminCatalogRouter } = require('./routes/adminCatalogRoutes');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173'];
@@ -37,6 +43,8 @@ function createApp(options = {}) {
     (options.models && options.models.AuthSession) || AuthSessionDefaultModel;
   const PizzaModel = (options.models && options.models.Pizza) || PizzaDefaultModel;
   const IngredientModel = (options.models && options.models.Ingredient) || IngredientDefaultModel;
+  const StockMovementModel =
+    (options.models && options.models.StockMovement) || StockMovementDefaultModel;
   const pingDb = options.pingDb || pingDatabase;
   const allowedOrigins =
     (authConfig && Array.isArray(authConfig.corsAllowedOrigins) && authConfig.corsAllowedOrigins.length > 0
@@ -156,8 +164,29 @@ function createApp(options = {}) {
     builderQuoteLimiter: rateLimiters.builderQuoteLimiter,
   });
 
+  const adminCatalogService = createAdminCatalogService({
+    PizzaModel,
+    IngredientModel,
+  });
+  const inventoryService = createInventoryService({
+    IngredientModel,
+    StockMovementModel,
+    UserModel,
+    testHooks: options.testHooks || null,
+  });
+  const adminCatalogController = createAdminCatalogController({ adminCatalogService });
+  const inventoryController = createInventoryController({ inventoryService });
+  const adminCatalogRouter = createAdminCatalogRouter({
+    adminCatalogController,
+    inventoryController,
+    authMiddleware,
+    csrfProtection,
+    rateLimiters,
+  });
+
   app.use('/api/auth', authRouter);
   app.use('/api/builder', builderRouter);
+  app.use('/api/admin', adminCatalogRouter);
   app.use('/api', catalogRouter);
 
   if (typeof options.mountExtraRoutes === 'function') {

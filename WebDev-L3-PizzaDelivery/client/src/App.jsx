@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { CatalogClientProvider } from './context/CatalogClientContext';
 import { CartProvider } from './context/CartContext';
 import { ToastProvider } from './context/ToastContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -67,11 +68,13 @@ function App() {
     <ErrorBoundary>
       <BrowserRouter>
         <ToastProvider>
-          <CartProvider>
-            <AuthProvider>
-              <AppRoutes />
-            </AuthProvider>
-          </CartProvider>
+          <CatalogClientProvider>
+            <CartProvider>
+              <AuthProvider>
+                <AppRoutes />
+              </AuthProvider>
+            </CartProvider>
+          </CatalogClientProvider>
         </ToastProvider>
       </BrowserRouter>
     </ErrorBoundary>

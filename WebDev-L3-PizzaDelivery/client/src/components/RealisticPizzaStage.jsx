@@ -255,18 +255,36 @@ function renderToppingPiece(sprite, key, transform) {
   }
 }
 
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function safeColor(candidate, fallback) {
+  return typeof candidate === 'string' && HEX_COLOR_RE.test(candidate.trim())
+    ? candidate.trim()
+    : fallback;
+}
+
+function getVisualMeta(item) {
+  if (!item || typeof item !== 'object') return {};
+  return item.visualMeta && typeof item.visualMeta === 'object' ? item.visualMeta : item;
+}
+
 export function IngredientSwatch({ item }) {
   const isBase = item.category === 'base';
   const isSauce = item.category === 'sauce';
   const isCheese = item.category === 'cheese';
+  const vm = getVisualMeta(item);
+  const sprite = typeof vm.sprite === 'string' ? vm.sprite : '';
+  const startColor = safeColor(vm.crustTone || vm.sauceTint || vm.cheeseTint, '#ffb547');
+  const endColor = safeColor(vm.rimShade || vm.sauceDeep || vm.cheeseBlister, '#8c4c1b');
+  const cheeseBlister = safeColor(vm.cheeseBlister, '#d48d36');
 
   return (
     <span className="pr-ing-swatch" aria-hidden="true">
       <svg viewBox="0 0 44 44" width="38" height="38">
         <defs>
           <radialGradient id={`sw-${item.id}`} cx="38%" cy="32%" r="65%">
-            <stop offset="0%" stopColor={item.crustTone || item.sauceTint || item.cheeseTint || '#ffb547'} />
-            <stop offset="100%" stopColor={item.rimShade || item.sauceDeep || item.cheeseBlister || '#8c4c1b'} />
+            <stop offset="0%" stopColor={startColor} />
+            <stop offset="100%" stopColor={endColor} />
           </radialGradient>
         </defs>
         <rect x="1" y="1" width="42" height="42" rx="10" fill="#0d0d0f" stroke="rgba(255,245,230,0.12)" />
@@ -287,8 +305,8 @@ export function IngredientSwatch({ item }) {
         {isCheese && (
           <>
             <circle cx="22" cy="22" r="14" fill={`url(#sw-${item.id})`} />
-            <circle cx="17" cy="18" r="3" fill={item.cheeseBlister} opacity="0.45" />
-            <circle cx="27" cy="25" r="2.6" fill={item.cheeseBlister} opacity="0.45" />
+            <circle cx="17" cy="18" r="3" fill={cheeseBlister} opacity="0.45" />
+            <circle cx="27" cy="25" r="2.6" fill={cheeseBlister} opacity="0.45" />
           </>
         )}
         {!isBase && !isSauce && !isCheese && (
@@ -319,7 +337,18 @@ export function IngredientSwatch({ item }) {
                 <stop offset="100%" stopColor="#c81e1e" />
               </linearGradient>
             </defs>
-            {renderToppingPiece(item.sprite, `sw-piece-${item.id}`, '')}
+            {sprite && TOPPING_PLACEMENTS[sprite] ? (
+              renderToppingPiece(sprite, `sw-piece-${item.id}`, '')
+            ) : (
+              <circle
+                cx="0"
+                cy="0"
+                r="14"
+                fill={item.category === 'meat' ? '#b83227' : '#3d8b47'}
+                stroke="rgba(255,245,230,0.3)"
+                strokeWidth="2"
+              />
+            )}
           </g>
         )}
       </svg>
@@ -336,22 +365,40 @@ export function RealisticPizzaStage({
   viewMode,
 }) {
   const isExploded = viewMode === 'exploded';
-  const isCheeseBurst = selectedBase.id === 'base-cheese-burst';
-  const isThinCrust = selectedBase.id === 'base-thin-crust';
-  const isDoubleCheese = selectedCheese.id === 'cheese-double-mozz';
+  const baseKey = (selectedBase && (selectedBase.slug || selectedBase.id)) || '';
+  const cheeseKey = (selectedCheese && (selectedCheese.slug || selectedCheese.id)) || '';
+  const isCheeseBurst = baseKey === 'base-cheese-burst';
+  const isThinCrust = baseKey === 'base-thin-crust';
+  const isDoubleCheese = cheeseKey === 'cheese-double-mozz';
+
+  const baseVm = getVisualMeta(selectedBase);
+  const sauceVm = getVisualMeta(selectedSauce);
+  const cheeseVm = getVisualMeta(selectedCheese);
+
+  const crustTone = safeColor(baseVm.crustTone, '#c9853b');
+  const rimShade = safeColor(baseVm.rimShade, '#8c4c1b');
+  const sauceTint = safeColor(sauceVm.sauceTint, '#b91c1c');
+  const sauceDeep = safeColor(sauceVm.sauceDeep, '#7f1111');
+  const cheeseTint = safeColor(cheeseVm.cheeseTint, '#fff2d6');
+  const cheeseBlister = safeColor(cheeseVm.cheeseBlister, '#d48d36');
+
+  const sizeId = (selectedSize && selectedSize.id) || 'regular';
+  const scale =
+    (selectedSize && typeof selectedSize.scale === 'number' ? selectedSize.scale : null) ||
+    (sizeId === 'large' ? 1.04 : sizeId === 'medium' ? 0.94 : 0.84);
 
   return (
     <div
       className={`pr-real-pizza-stage ${isExploded ? 'pr-real-pizza-stage--exploded' : ''}`}
       data-view-mode={viewMode}
-      data-size={selectedSize.id}
+      data-size={sizeId}
     >
       <div className="pr-real-pizza-glow" aria-hidden="true" />
 
       <div
         className="pr-real-pizza-rig"
         style={{
-          transform: `scale(${selectedSize.scale})`,
+          transform: `scale(${scale})`,
         }}
       >
         {/* LAYER 1: ARTISAN BLISTERED CRUST */}
@@ -359,14 +406,14 @@ export function RealisticPizzaStage({
           <svg viewBox="0 0 400 400" className="pr-pizza-svg" aria-hidden="true">
             <defs>
               <radialGradient id="crustRimGrad" cx="46%" cy="42%" r="54%">
-                <stop offset="72%" stopColor={selectedBase.crustTone} />
-                <stop offset="88%" stopColor={selectedBase.rimShade} />
+                <stop offset="72%" stopColor={crustTone} />
+                <stop offset="88%" stopColor={rimShade} />
                 <stop offset="100%" stopColor="#3c1b08" />
               </radialGradient>
               <radialGradient id="doughFloorGrad" cx="50%" cy="50%" r="50%">
                 <stop offset="0%" stopColor="#f3d6a2" />
-                <stop offset="82%" stopColor={selectedBase.crustTone} />
-                <stop offset="100%" stopColor={selectedBase.rimShade} />
+                <stop offset="82%" stopColor={crustTone} />
+                <stop offset="100%" stopColor={rimShade} />
               </radialGradient>
             </defs>
 
@@ -428,9 +475,9 @@ export function RealisticPizzaStage({
           <svg viewBox="0 0 400 400" className="pr-pizza-svg" aria-hidden="true">
             <defs>
               <radialGradient id="sauceSpreadGrad" cx="44%" cy="40%" r="56%">
-                <stop offset="0%" stopColor={selectedSauce.sauceTint} />
-                <stop offset="80%" stopColor={selectedSauce.sauceDeep} />
-                <stop offset="100%" stopColor={selectedSauce.sauceDeep} stopOpacity="0.88" />
+                <stop offset="0%" stopColor={sauceTint} />
+                <stop offset="80%" stopColor={sauceDeep} />
+                <stop offset="100%" stopColor={sauceDeep} stopOpacity="0.88" />
               </radialGradient>
             </defs>
             <path
@@ -465,8 +512,8 @@ export function RealisticPizzaStage({
             <defs>
               <radialGradient id="cheeseMeltGrad" cx="45%" cy="38%" r="56%">
                 <stop offset="0%" stopColor="#fff9eb" />
-                <stop offset="55%" stopColor={selectedCheese.cheeseTint} />
-                <stop offset="100%" stopColor={selectedCheese.cheeseBlister} />
+                <stop offset="55%" stopColor={cheeseTint} />
+                <stop offset="100%" stopColor={cheeseBlister} />
               </radialGradient>
             </defs>
             <path
@@ -475,12 +522,12 @@ export function RealisticPizzaStage({
               opacity={isDoubleCheese ? 0.96 : 0.88}
             />
             {/* Secondary melted mozzarella islands for realistic organic pools */}
-            <circle cx="152" cy="146" r="38" fill={selectedCheese.cheeseTint} opacity="0.65" />
-            <circle cx="248" cy="158" r="42" fill={selectedCheese.cheeseTint} opacity="0.6" />
-            <circle cx="204" cy="248" r="46" fill={selectedCheese.cheeseTint} opacity="0.65" />
-            <circle cx="144" cy="232" r="32" fill={selectedCheese.cheeseTint} opacity="0.58" />
+            <circle cx="152" cy="146" r="38" fill={cheeseTint} opacity="0.65" />
+            <circle cx="248" cy="158" r="42" fill={cheeseTint} opacity="0.6" />
+            <circle cx="204" cy="248" r="46" fill={cheeseTint} opacity="0.65" />
+            <circle cx="144" cy="232" r="32" fill={cheeseTint} opacity="0.58" />
             {/* Toasted golden oven cheese blisters */}
-            <g fill={selectedCheese.cheeseBlister} opacity="0.52">
+            <g fill={cheeseBlister} opacity="0.52">
               <ellipse cx="164" cy="134" rx="12" ry="8" transform="rotate(-18 164 134)" />
               <ellipse cx="244" cy="144" rx="14" ry="9" transform="rotate(24 244 144)" />
               <ellipse cx="268" cy="224" rx="11" ry="7" transform="rotate(-10 268 224)" />
@@ -522,12 +569,37 @@ export function RealisticPizzaStage({
             </defs>
 
             {activeToppings.map((topping) => {
-              const positions = TOPPING_PLACEMENTS[topping.sprite] || [];
+              const tvm = getVisualMeta(topping);
+              const sprite = typeof tvm.sprite === 'string' ? tvm.sprite : '';
+              const positions = TOPPING_PLACEMENTS[sprite] || [];
+              if (positions.length === 0) {
+                const fallbackColor = topping.category === 'meat' ? '#b83227' : '#3d8b47';
+                return (
+                  <g key={topping.id} className="pr-topping-group">
+                    {[
+                      [160, 145],
+                      [235, 160],
+                      [190, 210],
+                      [145, 240],
+                      [245, 245],
+                    ].map(([cx, cy], idx) => (
+                      <circle
+                        key={`${topping.id}-fb-${idx}`}
+                        cx={cx}
+                        cy={cy}
+                        r="11"
+                        fill={fallbackColor}
+                        opacity="0.88"
+                      />
+                    ))}
+                  </g>
+                );
+              }
               return (
                 <g key={topping.id} className="pr-topping-group">
                   {positions.map((pos, idx) =>
                     renderToppingPiece(
-                      topping.sprite,
+                      sprite,
                       `${topping.id}-${idx}`,
                       `translate(${pos.x}, ${pos.y}) rotate(${pos.r}) scale(${pos.s})`
                     )
@@ -546,13 +618,13 @@ export function RealisticPizzaStage({
             <span>04</span> {activeToppings.length} Topping{activeToppings.length === 1 ? '' : 's'}
           </li>
           <li>
-            <span>03</span> {selectedCheese.name}
+            <span>03</span> {(selectedCheese && selectedCheese.name) || 'Cheese'}
           </li>
           <li>
-            <span>02</span> {selectedSauce.name}
+            <span>02</span> {(selectedSauce && selectedSauce.name) || 'Sauce'}
           </li>
           <li>
-            <span>01</span> {selectedBase.name}
+            <span>01</span> {(selectedBase && selectedBase.name) || 'Crust'}
           </li>
         </ul>
       )}

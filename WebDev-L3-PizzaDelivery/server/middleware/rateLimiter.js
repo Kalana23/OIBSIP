@@ -37,6 +37,10 @@ function createAuthRateLimiters(overrides = {}) {
   const catalogReadMax = overrides.catalogReadMax || 180;
   const builderQuoteWindowMs = overrides.builderQuoteWindowMs || 60 * 1000;
   const builderQuoteMax = overrides.builderQuoteMax || 60;
+  const adminReadWindowMs = overrides.adminReadWindowMs || 15 * 60 * 1000;
+  const adminReadMax = overrides.adminReadMax || 180;
+  const adminWriteWindowMs = overrides.adminWriteWindowMs || 15 * 60 * 1000;
+  const adminWriteMax = overrides.adminWriteMax || 60;
 
   return {
     registerLimiter: createJsonRateLimiter({
@@ -88,6 +92,16 @@ function createAuthRateLimiters(overrides = {}) {
       windowMs: builderQuoteWindowMs,
       max: builderQuoteMax,
       message: 'Too many custom pizza quote requests. Please pause briefly and try again.',
+    }),
+    adminReadLimiter: createJsonRateLimiter({
+      windowMs: adminReadWindowMs,
+      max: adminReadMax,
+      message: 'Too many admin read requests. Please try again shortly.',
+    }),
+    adminWriteLimiter: createJsonRateLimiter({
+      windowMs: adminWriteWindowMs,
+      max: adminWriteMax,
+      message: 'Too many admin modification requests. Please try again shortly.',
     }),
   };
 }

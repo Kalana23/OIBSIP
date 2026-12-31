@@ -15,6 +15,7 @@ const AuthTokenBase = require('../models/AuthToken');
 const AuthSessionBase = require('../models/AuthSession');
 const PizzaBase = require('../models/Pizza');
 const IngredientBase = require('../models/Ingredient');
+const StockMovementBase = require('../models/StockMovement');
 const { createApp } = require('../app');
 const { ensureSrvDnsResolvers } = require('../config/db');
 const { loadAuthConfig } = require('../config/auth');
@@ -481,6 +482,7 @@ async function startDedicatedAtlasServer(options = {}) {
   const AuthSessionModel = connection.model('AuthSession', AuthSessionBase.schema);
   const PizzaModel = connection.model('Pizza', PizzaBase.schema);
   const IngredientModel = connection.model('Ingredient', IngredientBase.schema);
+  const StockMovementModel = connection.model('StockMovement', StockMovementBase.schema);
 
   const emailService = createEmailService({
     emailConfig,
@@ -497,6 +499,7 @@ async function startDedicatedAtlasServer(options = {}) {
       AuthSession: AuthSessionModel,
       Pizza: PizzaModel,
       Ingredient: IngredientModel,
+      StockMovement: StockMovementModel,
     },
     emailService,
     emailDispatcher,

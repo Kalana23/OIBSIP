@@ -1,7 +1,14 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { AlertBanner } from '../components/AlertBanner';
+import { createAdminCatalogClient } from '../services/adminCatalogClient';
+import {
+  AdminIngredientsPanel,
+  AdminOverviewPanel,
+  AdminPizzasPanel,
+  AdminStockMovementsPanel,
+} from '../components/admin/AdminCatalogPanels';
 
 const ADMIN_MODULES = [
   { id: 'overview', label: 'Overview' },
@@ -16,22 +23,7 @@ const ADMIN_MODULES = [
   { id: 'settings', label: 'Settings' },
 ];
 
-const MODULE_SCHEMAS = {
-  pizzas: {
-    title: 'Pizza Catalog Management',
-    model: 'Pizza.js',
-    columns: ['Name', 'Base Price (Minor)', 'Recipe Ingredients', 'Status'],
-  },
-  inventory: {
-    title: 'Ingredient Inventory',
-    model: 'Ingredient.js',
-    columns: ['Ingredient', 'Category', 'Available Stock', 'Reserved Stock', 'Alert State'],
-  },
-  'stock-movements': {
-    title: 'Stock Movement Ledger',
-    model: 'StockMovement.js',
-    columns: ['Timestamp', 'Ingredient', 'Movement Type', 'Quantity', 'Idempotency Key'],
-  },
+const PENDING_MODULE_SCHEMAS = {
   orders: {
     title: 'Order Management Queue',
     model: 'Order.js',
@@ -54,12 +46,21 @@ const MODULE_SCHEMAS = {
   },
 };
 
-export function AdminDashboardPage() {
-  const { user } = useAuth();
+export function AdminDashboardPage({ adminClient: injectedAdminClient = null }) {
+  const { user, client: authClient } = useAuth();
   const [activeModule, setActiveModule] = useState('overview');
-  const [filterText, setFilterText] = useState('');
+  const [refreshToken, setRefreshToken] = useState(0);
 
-  const activeSchema = MODULE_SCHEMAS[activeModule] || null;
+  const adminClient = useMemo(
+    () => injectedAdminClient || createAdminCatalogClient(authClient),
+    [injectedAdminClient, authClient]
+  );
+
+  const handleDataMutated = useCallback(() => {
+    setRefreshToken((n) => n + 1);
+  }, []);
+
+  const pendingSchema = PENDING_MODULE_SCHEMAS[activeModule] || null;
 
   return (
     <div className="pr-container pr-section--compact">
@@ -74,13 +75,14 @@ export function AdminDashboardPage() {
             <strong>admin</strong> authorization.
           </p>
         </div>
-        <span className="pr-preview-tag">Domain Admin APIs Pending</span>
+        <span className="pr-status-dot">Catalog &amp; Inventory APIs Active</span>
       </div>
 
-      <AlertBanner variant="info" title="Server-Enforced Authorization & Honest Data Policy">
-        Administrator role checks are verified live via <code>GET /api/auth/me</code>. No fabricated
-        revenue, sales figures, inventory stock numbers, or customer records are displayed—module
-        tables will populate directly from authorized backend endpoints in Phases 04–05.
+      <AlertBanner variant="info" title="Server-Enforced Authorization & Live Audit Integrity">
+        Administrator access is enforced live via <code>GET /api/auth/me</code> and protected{' '}
+        <code>/api/admin/*</code> endpoints with memory-only access tokens and CSRF protection.
+        Catalog, inventory, and stock movement panels are live; Phase 05 order, payment, and
+        reservation modules remain honestly marked pending.
       </AlertBanner>
 
       <div className="pr-dashboard-layout">
@@ -90,6 +92,7 @@ export function AdminDashboardPage() {
               key={mod.id}
               type="button"
               className={`pr-sidebar-btn ${activeModule === mod.id ? 'pr-sidebar-btn--active' : ''}`}
+              aria-current={activeModule === mod.id ? 'page' : undefined}
               onClick={() => setActiveModule(mod.id)}
             >
               <span>{mod.label}</span>
@@ -102,119 +105,38 @@ export function AdminDashboardPage() {
 
         <div>
           {activeModule === 'overview' && (
-            <>
-              <div className="pr-stats-grid">
-                <div className="pr-stat-card">
-                  <div className="pr-stat-label">Active Orders</div>
-                  <div className="pr-stat-value">—</div>
-                  <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
-                    Order API pending
-                  </p>
-                </div>
-                <div className="pr-stat-card">
-                  <div className="pr-stat-label">Low-Stock Alerts</div>
-                  <div className="pr-stat-value">—</div>
-                  <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
-                    Inventory API pending
-                  </p>
-                </div>
-                <div className="pr-stat-card">
-                  <div className="pr-stat-label">Verified Revenue</div>
-                  <div className="pr-stat-value">—</div>
-                  <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
-                    Payment API pending
-                  </p>
-                </div>
-                <div className="pr-stat-card">
-                  <div className="pr-stat-label">Active Reservations</div>
-                  <div className="pr-stat-value">—</div>
-                  <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
-                    Reservation API pending
-                  </p>
-                </div>
-              </div>
-
-              <section className="pr-glass-card">
-                <h2 style={{ fontSize: '20px', marginBottom: '12px' }}>
-                  Platform Operations Readiness
-                </h2>
-                <div className="pr-table-wrap">
-                  <table className="pr-table">
-                    <thead>
-                      <tr>
-                        <th>Module</th>
-                        <th>Mongoose Model</th>
-                        <th>Backend API Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td>Authentication &amp; RBAC</td>
-                        <td>
-                          <code>User</code>, <code>AuthToken</code>, <code>AuthSession</code>
-                        </td>
-                        <td>
-                          <span className="pr-status-dot">Implemented (Phase 03)</span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td>Catalog &amp; Inventory</td>
-                        <td>
-                          <code>Pizza</code>, <code>Ingredient</code>, <code>StockMovement</code>
-                        </td>
-                        <td>
-                          <span className="pr-preview-tag">Upcoming Phase 04</span>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td>Orders, Payments &amp; Reservations</td>
-                        <td>
-                          <code>Order</code>, <code>Payment</code>, <code>Reservation</code>
-                        </td>
-                        <td>
-                          <span className="pr-preview-tag">Upcoming Phase 05</span>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </>
+            <AdminOverviewPanel adminClient={adminClient} refreshToken={refreshToken} />
           )}
 
-          {activeSchema && (
+          {activeModule === 'pizzas' && (
+            <AdminPizzasPanel adminClient={adminClient} onDataMutated={handleDataMutated} />
+          )}
+
+          {activeModule === 'inventory' && (
+            <AdminIngredientsPanel adminClient={adminClient} onDataMutated={handleDataMutated} />
+          )}
+
+          {activeModule === 'stock-movements' && (
+            <AdminStockMovementsPanel adminClient={adminClient} refreshToken={refreshToken} />
+          )}
+
+          {pendingSchema && (
             <section className="pr-glass-card">
               <div className="pr-filter-bar">
                 <div>
-                  <h2 style={{ fontSize: '20px' }}>{activeSchema.title}</h2>
+                  <h2 style={{ fontSize: '20px' }}>{pendingSchema.title}</h2>
                   <p className="pr-muted" style={{ fontSize: '13px', marginTop: '4px' }}>
-                    Aligned with <code>server/models/{activeSchema.model}</code>
+                    Aligned with <code>server/models/{pendingSchema.model}</code>
                   </p>
                 </div>
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                  <label htmlFor="admin-filter" className="sr-only">
-                    Filter records
-                  </label>
-                  <input
-                    id="admin-filter"
-                    type="search"
-                    className="pr-input"
-                    style={{ width: '220px' }}
-                    placeholder="Filter table..."
-                    value={filterText}
-                    onChange={(e) => setFilterText(e.target.value)}
-                  />
-                  <button type="button" className="pr-btn pr-btn--primary pr-btn--sm" disabled>
-                    Action Pending API
-                  </button>
-                </div>
+                <span className="pr-preview-tag">Upcoming Phase 05</span>
               </div>
 
               <div className="pr-table-wrap">
                 <table className="pr-table">
                   <thead>
                     <tr>
-                      {activeSchema.columns.map((col) => (
+                      {pendingSchema.columns.map((col) => (
                         <th key={col}>{col}</th>
                       ))}
                     </tr>
@@ -222,11 +144,11 @@ export function AdminDashboardPage() {
                   <tbody>
                     <tr>
                       <td
-                        colSpan={activeSchema.columns.length}
+                        colSpan={pendingSchema.columns.length}
                         style={{ textAlign: 'center', padding: '32px', color: 'var(--pr-muted)' }}
                       >
-                        No live backend records connected yet for {activeSchema.title}. Administrative
-                        write endpoints remain disabled until implemented and authorized.
+                        No live backend records connected yet for {pendingSchema.title}. Phase 05
+                        order, payment, and reservation endpoints are not yet activated.
                       </td>
                     </tr>
                   </tbody>
@@ -238,14 +160,14 @@ export function AdminDashboardPage() {
           {(activeModule === 'reports' || activeModule === 'settings') && (
             <section className="pr-glass-card pr-empty-state">
               <span className="pr-preview-tag" style={{ marginBottom: '12px' }}>
-                Upcoming Admin Module
+                Upcoming Admin Module (Phase 05)
               </span>
               <h2 style={{ fontSize: '22px', marginBottom: '8px' }}>
                 {activeModule === 'reports' ? 'Reports & Analytics' : 'System Settings'}
               </h2>
               <p className="pr-muted">
-                Real reporting aggregates and operational settings will connect once order,
-                inventory, and payment APIs are active.
+                Real reporting aggregates and operational settings will connect once Phase 05 order
+                and payment APIs are implemented.
               </p>
             </section>
           )}
