@@ -191,6 +191,34 @@ export function CartProvider({ children, initialItems = [] }) {
     setItems([]);
   }, []);
 
+  /**
+   * Safely removes only the exact purchased snapshot quantities after server-verified payment,
+   * preserving any unrelated items or extra quantities added concurrently.
+   */
+  const removePurchasedItems = useCallback((purchasedSnapshot = []) => {
+    if (!Array.isArray(purchasedSnapshot) || purchasedSnapshot.length === 0) return;
+    const qtyByKey = new Map();
+    for (const entry of purchasedSnapshot) {
+      if (!entry || !entry.cartKey) continue;
+      const prev = qtyByKey.get(entry.cartKey) || 0;
+      qtyByKey.set(entry.cartKey, prev + (Number(entry.quantity) || 0));
+    }
+    if (qtyByKey.size === 0) return;
+
+    setCartNotice('');
+    setItems((prev) =>
+      prev
+        .map((item) => {
+          const purchasedQty = qtyByKey.get(item.cartKey) || 0;
+          if (purchasedQty <= 0) return item;
+          const remaining = (Number(item.quantity) || 0) - purchasedQty;
+          if (remaining <= 0) return null;
+          return { ...item, quantity: remaining };
+        })
+        .filter(Boolean)
+    );
+  }, []);
+
   const itemCount = useMemo(
     () => items.reduce((sum, item) => sum + item.quantity, 0),
     [items]
@@ -230,6 +258,7 @@ export function CartProvider({ children, initialItems = [] }) {
       addItem,
       updateQuantity,
       removeItem,
+      removePurchasedItems,
       clearCart,
     }),
     [
@@ -245,6 +274,7 @@ export function CartProvider({ children, initialItems = [] }) {
       addItem,
       updateQuantity,
       removeItem,
+      removePurchasedItems,
       clearCart,
     ]
   );

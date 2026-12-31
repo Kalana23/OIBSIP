@@ -11,12 +11,13 @@ const BROADCAST_CHANNEL_NAME = 'pizza-rush-auth-sync';
 const FRESH_CROSS_TAB_WINDOW_MS = 4000;
 
 export class ApiError extends Error {
-  constructor(message, { status = 0, code = 'UNKNOWN_ERROR', details = null } = {}) {
+  constructor(message, { status = 0, code = 'UNKNOWN_ERROR', details = null, payload = null } = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.details = details;
+    this.payload = payload;
     this.isNetworkError = status === 0;
     this.isAuthDisabled = status === 503 && code === 'AUTH_DISABLED';
     this.isRateLimited = status === 429 || code === 'RATE_LIMITED';
@@ -136,6 +137,7 @@ export function createAuthClient(options = {}) {
       includeCredentials = false,
       includeCsrf = false,
       bearerToken = null,
+      headers: extraHeaders = undefined,
       signal = undefined,
     } = {}
   ) {
@@ -147,6 +149,16 @@ export function createAuthClient(options = {}) {
     }
 
     const headers = {};
+    if (extraHeaders && typeof extraHeaders === 'object') {
+      for (const [key, val] of Object.entries(extraHeaders)) {
+        if (val !== undefined && val !== null && val !== '') {
+          const lower = key.toLowerCase();
+          if (lower !== 'authorization' && lower !== 'x-csrf-protection') {
+            headers[key] = String(val);
+          }
+        }
+      }
+    }
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
@@ -206,6 +218,7 @@ export function createAuthClient(options = {}) {
         status: response.status,
         code,
         details: (payload && (payload.errors || payload.details)) || null,
+        payload,
       });
     }
 

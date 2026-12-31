@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { CatalogClientProvider } from './context/CatalogClientContext';
+import { CommerceClientProvider } from './context/CommerceClientContext';
 import { CartProvider } from './context/CartContext';
 import { ToastProvider } from './context/ToastContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -14,6 +15,7 @@ import { OffersPage } from './pages/OffersPage';
 import { TrackOrderPage } from './pages/TrackOrderPage';
 import { CartPage } from './pages/CartPage';
 import { CheckoutPage } from './pages/CheckoutPage';
+import { OrderDetailPage } from './pages/OrderDetailPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { LoginPage } from './pages/LoginPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
@@ -50,6 +52,14 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="/orders/:id"
+          element={
+            <ProtectedRoute>
+              <OrderDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/admin"
           element={
             <AdminRoute>
@@ -71,7 +81,9 @@ function App() {
           <CatalogClientProvider>
             <CartProvider>
               <AuthProvider>
-                <AppRoutes />
+                <CommerceClientProvider>
+                  <AppRoutes />
+                </CommerceClientProvider>
               </AuthProvider>
             </CartProvider>
           </CatalogClientProvider>

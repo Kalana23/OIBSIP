@@ -264,14 +264,14 @@ describe('PIZZA RUSH Cinematic Inferno — Storefront, Realistic Pizza Builder, 
     expect(await screen.findByRole('dialog', { name: /Your Order \(1\)/i })).toBeInTheDocument();
     expect(screen.getAllByText(/Medium \(12"\)/i).length).toBeGreaterThan(0);
 
-    // Navigate to Checkout preview -> real payment button must stay disabled
+    // Navigate to Checkout -> unauthenticated visitor gets clear sign-in gate while preserving cart
     await user.click(screen.getByRole('link', { name: 'Proceed to Checkout' }));
     expect(
-      await screen.findByRole('heading', { name: /Delivery & Payment Preview/i })
+      await screen.findByRole('heading', { name: /Sign In to Complete Checkout/i })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /Checkout Preview — Payment APIs Pending/i })
-    ).toBeDisabled();
+      screen.getByRole('link', { name: /Sign In to Checkout/i })
+    ).toBeInTheDocument();
   });
 
   it('builds a custom realistic layered pizza with live server quote, toggles exploded view, and adds to cart', async () => {
@@ -300,15 +300,17 @@ describe('PIZZA RUSH Cinematic Inferno — Storefront, Realistic Pizza Builder, 
     expect(screen.getByText('Custom Crafted Pizza')).toBeInTheDocument();
   });
 
-  it('renders honest Order Tracking and Offers preview screens without fake live data', async () => {
-    const user = userEvent.setup();
+  it('renders authenticated Order Tracking sign-in gate and honest Offers screen without fake live data', async () => {
     const { unmount } = renderFutureApp(['/track-order']);
 
-    expect(screen.getByRole('heading', { name: 'Track Your Order' })).toBeInTheDocument();
-    await user.type(screen.getByPlaceholderText(/Enter order reference/i), 'PR-2026-0001');
-    await user.click(screen.getByRole('button', { name: 'Check Status' }));
     expect(
-      await screen.findByText('Live Order Tracking Service Not Yet Connected')
+      await screen.findByRole('heading', { name: 'Track Your Order' })
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /Sign In to Track Your Order/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Sign In to Track Order/i })
     ).toBeInTheDocument();
     unmount();
 

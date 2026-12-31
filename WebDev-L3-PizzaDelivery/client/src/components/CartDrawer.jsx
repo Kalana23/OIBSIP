@@ -237,17 +237,22 @@ export function CartDrawer() {
                 <span>{formatCurrency(totalPaise)}</span>
               </div>
               <p className="pr-muted" style={{ fontSize: '12px' }}>
-                Taxes, delivery fees, and atomic stock reservations are finalized server-side in
-                Phase 05 checkout.
+                Final totals and inventory reservations are confirmed server-side at checkout.
               </p>
               <div className="pr-action-stack" style={{ marginTop: '6px' }}>
-                <Link
-                  to="/checkout"
-                  className="pr-btn pr-btn--primary pr-btn--full"
-                  onClick={closeDrawer}
-                >
-                  Proceed to Checkout
-                </Link>
+                {hasLegacyPreviewItems ? (
+                  <button type="button" className="pr-btn pr-btn--primary pr-btn--full" disabled>
+                    Remove Legacy Items to Checkout
+                  </button>
+                ) : (
+                  <Link
+                    to="/checkout"
+                    className="pr-btn pr-btn--primary pr-btn--full"
+                    onClick={closeDrawer}
+                  >
+                    Proceed to Checkout
+                  </Link>
+                )}
                 <Link
                   to="/cart"
                   className="pr-btn pr-btn--secondary pr-btn--full"

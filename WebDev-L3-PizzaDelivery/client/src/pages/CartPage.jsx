@@ -27,7 +27,6 @@ export function CartPage() {
             Review your server-priced selections before continuing to checkout.
           </p>
         </div>
-        <span className="pr-preview-tag">Checkout Gated for Phase 05</span>
       </div>
 
       {hasLegacyPreviewItems && (
@@ -186,8 +185,8 @@ export function CartPage() {
             <h2 style={{ fontSize: '20px', marginBottom: '18px' }}>Order Summary</h2>
 
             <AlertBanner variant="info" title="Server Price Authority">
-              Item prices reflect live backend catalog &amp; quotation responses. Taxes, delivery
-              fees, and atomic stock reservations are finalized during Phase 05 checkout.
+              Item prices reflect live backend catalog &amp; quotation responses. Final totals and
+              15-minute inventory reservations are verified server-side at checkout.
             </AlertBanner>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '14px' }}>
