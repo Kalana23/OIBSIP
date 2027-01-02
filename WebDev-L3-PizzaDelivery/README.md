@@ -1,8 +1,8 @@
 # PIZZA RUSH — *Hot. Fast. Delivered.*
 
-**Oasis Infobyte Internship (OIBSIP) — Level 03: Advanced Full-Stack Development**
+**Oasis Infobyte Internship (OIBSIP) — Level 03: Advanced Full-Stack MERN Development**
 
-PIZZA RUSH is a full-stack MERN pizza delivery web application being built in structured engineering phases with security, inventory integrity, and automated verification from the ground up.
+PIZZA RUSH is a full-stack MERN pizza ordering, custom 3D pizza builder, inventory-aware commerce, and administrative operations web application built with security-first architecture, MongoDB replica-set transactions, integer-paise INR pricing, and the custom **Cinematic Inferno** design system.
 
 ---
 
@@ -10,36 +10,29 @@ PIZZA RUSH is a full-stack MERN pizza delivery web application being built in st
 
 - **Frontend (`client/`):** React `19`, React Router `7`, Vite `8`, `oxlint`, Vitest + React Testing Library (`jsdom`)
 - **Backend (`server/`):** Node.js (CommonJS), Express `5`, Mongoose `9`, Zod `4`, `jsonwebtoken`, Nodemailer `10`, `express-rate-limit`, CORS, `dotenv`
-- **Database:** MongoDB Atlas (Replica Set, database `pizza_rush`, `TLSv1.3`)
-- **Testing:** Node.js built-in test runner (`node --test`) with isolated temporary local MongoDB replica sets (`server/`) and Vitest + Testing Library (`client/`)
+- **Database:** MongoDB Atlas (`PIZZA RUSH` / `PizzaRushCluster`, M0 FREE, AWS Singapore, database `pizza_rush`, `TLSv1.3`, 9 collections & 42 indexes) + disposable local MongoDB replica sets for isolated testing & educational demo mode
+- **Payments Architecture:** Provider-abstracted Razorpay v1 REST adapter (`PAYMENT_MODE=test`), constant-time HMAC-SHA256 Checkout & raw-body Webhook verification, durable concurrency sentinels, and clearly labeled isolated mock demo mode
+- **Transactional Email:** Nodemailer strict TLS (`smtp.gmail.com:465`), post-commit bounded async dispatcher, 5 Cinematic Inferno HTML + plain-text templates, and atomic 6-hour low-stock cooldown
 
 ---
 
-## Current Development Status (Phase 02 Complete & Phase 03 Signed Off)
+## Complete Feature Checklist (Phases 01–05)
 
-### Implemented & Verified
-- **Express Backend Server (`server/server.js`, `server/app.js`):**
-  - `GET /`, `GET /api/health`, `GET /api/ready` (live MongoDB readiness probe)
-  - Exact-origin credentialed CORS allowlist, CSRF origin + `X-CSRF-Protection: 1` enforcement, `Cache-Control: no-store`, rate limiting, NoSQL injection protection, and centralized JSON error handling
-- **Database Layer & Models (`server/config/db.js`, `server/models/`):**
-  - 9 Mongoose models: `User`, `AuthToken`, `AuthSession`, `Ingredient`, `Pizza`, `Order`, `Payment`, `StockMovement`, `Reservation`
-  - Dedicated MongoDB Atlas cluster (`PIZZA RUSH` / `PizzaRushCluster`, M0 FREE, AWS Singapore `ap-southeast-1`, database `pizza_rush`, `TLSv1.3`) provisioned via `server/scripts/provisionAllSchema.js`: **9 / 9 collections** and **36 / 36 indexes** (`27` app + `9` `_id_`), with explicit `NO-TTL` preserved on `reservations` (`autoCreate=false`, `autoIndex=false`)
-- **Backend Authentication, Email & Session Suite (`server/` — Phase 03 Complete & Signed Off):**
-  - OWASP hardened `scrypt` password hashing (`N=32768, r=8, p=3`), password-bound email verification, resend cooldown, forgot/reset password with `credentialVersion` JWT invalidation, Nodemailer Gmail SMTP integration (`smtp.gmail.com:465`, strict TLSv1.2+), rotating `HttpOnly` refresh cookies with reuse-triggered family revocation, single-session logout, and logout-all devices
-  - Four isolated runtime profiles (`dev:atlas`, `dev:atlas:gmail`, `dev:auth`, `dev:auth:gmail`) with zero silent cloud-to-local fallback; isolated cloud JWT signing key (`server/.env.atlas.jwt`, Git-ignored)
-  - Verified end-to-end on dedicated Atlas cloud: Stage 3 cloud auth manual QA (`5 / 5 PASS`), Stage 4 Atlas Gmail SMTP non-delivery verification (`PASS`), Stage 5 controlled live cloud email QA (`10 / 10 PASS`, `2 / 2` real Gmail deliveries, scoped QA alias cleanup verified, default `dev:atlas` restored with `EMAIL_ENABLED=false`), plus backend automated suite (**`50 / 50 PASS`** across **10** isolated suites); normal `server/.env` preserves `AUTH_ENABLED=false` and `EMAIL_ENABLED=false` by default
-- **Frontend UI & Authentication (`client/src/` — PIZZA RUSH Cinematic Inferno Edition):**
-  - Ultra-realistic cinematic dark (`#080808` / `#141414` / `#D71920` / `#FF6500` / `#FFF5E6` / `#FFB547`) visual system (`Space Grotesk` + `Plus Jakarta Sans`), original PIZZA RUSH flame-and-slice vector emblem (`BrandLogo.jsx`), 9 local studio culinary images (`client/src/assets/images/`), seamless full-bleed hero, realistic multi-layer interactive pizza builder with **Assembled / Exploded Layers** view, and responsive layouts (`360px–1920px`)
-  - Memory-only access JWT client (`services/authClient.js`) with zero `localStorage`/`sessionStorage` persistence, `credentials: 'include'`, `X-CSRF-Protection: 1`, and single-flight in-tab + cross-tab (`navigator.locks` + `BroadcastChannel`) refresh coordination
-  - Complete customer & admin routes: `/`, `/menu`, `/build-pizza`, `/offers`, `/track-order`, `/cart`, `/checkout`, `/register`, `/login`, `/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password`, `/account` (`ProtectedRoute`), and `/admin` (`AdminRoute`)
-  - Immediate URL fragment stripping (`#token=...` cleared via `history.replaceState`) on `/verify-email` and `/reset-password`, and concise single-message availability handling inside auth screens
-  - Automated Vitest + Testing Library suite (`18 / 18`), `oxlint` (`0` warnings/errors), Vite production build, and headless Chrome visual + 15-point live browser auth E2E verified (`15 / 15`)
+### Customer Application
+- [x] **Authentication & Sessions:** Registration, OWASP-hardened `scrypt` (`N=32768, r=8, p=3`), password-bound email verification, resend cooldown, forgot/reset password with `credentialVersion` revocation, memory-only 15m Bearer JWT, rotating `HttpOnly` `SameSite=Strict` refresh cookies with family reuse revocation, single-device logout, and logout-all devices
+- [x] **Live Pizza Catalog (`/`, `/menu`, `/offers`):** Search, category/item-kind/dietary filters, sorting, pagination, product detail modal, and live ingredient-backed stock availability
+- [x] **Interactive 3D Custom Pizza Builder (`/build-pizza`):** Multi-layer **Assembled / Exploded Layers** stage (`RealisticPizzaStage.jsx`), customizable base/sauce/cheese/veggies/meats/size/quantity, and real-time server-authoritative quotations (`POST /api/builder/quote`)
+- [x] **Cart & Server-Authoritative Checkout (`/cart`, `/checkout`):** Mixed catalog + custom cart management, immutable delivery address snapshots, integer-paise INR pricing (`taxAmount=0`, `deliveryFeeAmount=0`, minimum `100` paise), checkout idempotency keys, and atomic 15-minute inventory reservations
+- [x] **Payment Integration & Isolated Demo Flow:** Hosted Razorpay Checkout SDK loader (strict `rzp_test_*` allowlist, rejects `rzp_live_*`), server-side signature & authoritative capture verification, safe unpaid cancellation with stock release, plus clearly labeled local mock demonstration server (`npm run dev:demo`)
+- [x] **Order Confirmation, History & Live Tracking (`/orders/:id`, `/account`, `/track-order`):** Immutable receipts, Active Orders vs. Order History with pagination, and real-time fulfillment status timeline (`order_received → in_kitchen → sent_to_delivery → delivered`)
+- [x] **Responsive Cinematic Inferno UI:** Verified `0px` horizontal overflow across `360px`, `390px`, `768px`, `1024px`, `1440px`, and `1920px` viewports, keyboard-accessible dialogs, `ErrorBoundary`, loading/empty/error states
 
-### Planned for Upcoming Phases (Not Yet Implemented)
-- Pizza catalog, custom pizza builder, cart, order placement, and admin inventory APIs & UI (Phase 04)
-- Payment gateway integration (Razorpay / Stripe webhook & signature verification)
-- Automated reservation-expiration sweeper job and low-stock admin email alerts
-- Database seeding scripts for catalog & ingredients
+### Admin Application (`/admin`)
+- [x] **Strict Live-DB Admin RBAC:** `AdminRoute` + live database `role === 'admin'` & active session verification + CSRF + rate limiting
+- [x] **Global & Commerce Dashboard Overview:** Live catalog, stock-alert, revenue, paid orders, refunds, active/expired reservations, and reconciliation KPIs
+- [x] **Product & Ingredient Management:** Create/edit/soft-deactivate pizzas, manage ingredients, low-stock thresholds, atomic idempotent restock/adjust operations, and immutable `StockMovement` audit ledger (`restock`, `reserve`, `consume`, `release`, `adjustment`)
+- [x] **Order Fulfillment & Payment Reconciliation:** Full order inspection, strict single-step paid fulfillment progression, idempotent controlled full refunds (preserves `delivered` history, zero automatic restock), late-payment (`late_payment_refund_required`) & duplicate-capture alerts, and opt-in bounded reservation expiration sweep
+- [x] **Opt-In Transactional Emails & Low-Stock Alerts:** Fail-closed defaults (`EMAIL_ENABLED=false`, `COMMERCE_EMAILS_ENABLED=false`, `LOW_STOCK_ALERTS_ENABLED=false`), atomic 6-hour per-ingredient low-stock cooldown, and PII-free admin inventory alerts
 
 ---
 
@@ -47,100 +40,125 @@ PIZZA RUSH is a full-stack MERN pizza delivery web application being built in st
 
 ```text
 WebDev-L3-PizzaDelivery/
-├── client/                  # React + Vite frontend
+├── client/                      # React 19 + Vite 8 frontend (Cinematic Inferno)
 │   ├── src/
-│   │   ├── components/      # Layout, PasswordInput, AlertBanner, ProtectedRoute, AdminRoute
-│   │   ├── context/         # AuthContext, useAuth
-│   │   ├── pages/           # Home, Register, Login, VerifyEmail, Resend, Forgot/Reset, Account, Admin
-│   │   ├── services/        # Memory-only authClient with single-flight cross-tab refresh
-│   │   ├── utils/           # Fragment extraction, open-redirect sanitizer, password policy
-│   │   └── tests/           # Isolated Vitest + React Testing Library suites
-│   ├── .env.example         # Frontend API base URL placeholder
-│   └── vite.config.js
-├── server/                  # Express + Mongoose backend
-│   ├── config/              # db.js, auth.js, email.js
-│   ├── controllers/         # authController.js
-│   ├── middleware/          # authMiddleware.js, csrfProtection.js, rateLimiter.js, validateRequest.js, errorHandler.js
-│   ├── models/              # 9 Mongoose schemas & models
-│   ├── routes/              # authRoutes.js
-│   ├── scripts/             # atlasReadinessCheck.js, provisionAllSchema.js, provisionAuthSchema.js, migrateCustomerToAtlas.js, devAtlasServer.js, devAuthServer.js, smtpSmokeTest.js, liveAuthEmailQa.js
-│   ├── services/            # authService.js, emailService.js
-│   ├── templates/           # Branded HTML/text verification, reset, notification & SMTP test emails
-│   ├── utils/               # password.js, jwt.js, token.js, cookies.js, emailDispatcher.js, sanitize.js
-│   ├── validators/          # Zod schemas (authValidators.js)
-│   ├── tests/               # 10 offline & isolated replica-set test suites (50 test blocks)
-│   ├── .env.example         # Backend environment placeholders only
-│   └── .env.atlas.example   # Dedicated Atlas cloud profile placeholders only
-├── docs/                    # Architecture & Phase 02–03 QA reports
-└── screenshots/             # Reserved for UI screenshots
+│   │   ├── assets/images/       # Local studio culinary imagery
+│   │   ├── components/          # Layout, BrandLogo, RealisticPizzaStage, ProductDetailModal, AdminCommercePanels, Route guards
+│   │   ├── context/             # AuthContext, CatalogClientContext, CommerceClientContext, CartContext, ToastContext
+│   │   ├── pages/               # Home, Menu, BuildPizza, Offers, Cart, Checkout, OrderDetail, TrackOrder, Auth pages, Account, AdminDashboard
+│   │   ├── services/            # authClient, catalogClient, commerceClient, razorpayCheckoutLoader
+│   │   └── tests/               # 7 Vitest + React Testing Library suites (39 tests)
+│   ├── vercel.json              # Free-tier Vercel SPA rewrite & security headers config
+│   └── .env.example
+├── server/                      # Express 5 + Mongoose 9 backend (CommonJS)
+│   ├── config/                  # db.js, auth.js, email.js, commerce.js, payment.js
+│   ├── controllers/             # Auth, catalog, builder, admin catalog/inventory, orders, payments, webhooks, admin commerce
+│   ├── data/                    # Canonical catalog seed dataset (25 ingredients, 9 products)
+│   ├── middleware/              # authMiddleware, csrfProtection, rateLimiter, validateRequest, commerceGuards, errorHandler
+│   ├── models/                  # 9 Mongoose schemas (User, AuthToken, AuthSession, Pizza, Ingredient, Order, Payment, Reservation, StockMovement)
+│   ├── routes/                  # 8 modular Express route groups
+│   ├── scripts/                 # Atlas readiness, schema provisioning, catalog seeding, admin bootstrap, devAtlasServer, devAuthServer, devDemoServer, step29CSmtpCommerceQa
+│   ├── services/                # Auth, email, catalog, builder, inventory, reservations, orders, payments, webhooks, reconciliation, notifications
+│   ├── templates/               # Branded HTML + plain-text auth & commerce email templates
+│   ├── validators/              # Zod request validation schemas
+│   ├── tests/                   # 22 offline & isolated local replica-set test suites
+│   ├── .env.example
+│   └── .env.atlas.example
+├── docs/                        # Architecture, API documentation, Phase 02–05 QA reports & Final Completion Report
+├── render.yaml                  # Free-tier Render Web Service blueprint (placeholders only)
+└── README.md
 ```
 
 ---
 
-## Local Installation
+## Local Installation & Environment Setup
 
 ### Prerequisites
-- Node.js (v20+ recommended; verified on `v25.8.2`)
-- npm
-- MongoDB Atlas cluster (M0 replica set) for live backend connectivity
-- Local `mongod` executable installed for isolated backend replica-set tests
+- **Node.js** v20+ (verified on `v25.8.2`) and `npm`
+- **Local MongoDB (`mongod`)** installed for isolated automated tests and offline educational demo mode
+- **MongoDB Atlas M0 cluster** (optional for cloud mode; required only for `npm run dev:atlas`)
 
 ```powershell
-# Backend dependencies
+# Install backend dependencies
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
 npm install
 
-# Frontend dependencies
+# Install frontend dependencies
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\client
 npm install
 ```
 
+### Safe Environment Variables
+Copy `server/.env.example` → `server/.env`, `server/.env.atlas.example` → `server/.env.atlas` (for Dedicated Atlas Cloud mode), and `client/.env.example` → `client/.env`.  
+**Never commit `.env`, `.env.atlas`, `.env.atlas.jwt`, passwords, or real API keys.**
+
+All sensitive/mutating features remain **fail-closed (`false`) by default**:
+```env
+EMAIL_ENABLED=false
+COMMERCE_EMAILS_ENABLED=false
+LOW_STOCK_ALERTS_ENABLED=false
+PAYMENTS_ENABLED=false
+COMMERCE_WRITES_ENABLED=false
+RESERVATION_SWEEPER_ENABLED=false
+RESERVATION_MANUAL_SWEEP_ENABLED=false
+PAYMENT_MODE=test
+PAYMENT_PROVIDER=razorpay
+```
+
 ---
 
-## Environment Variable Setup
+## Running the Application
 
-Copy `server/.env.example` to `server/.env`, `server/.env.atlas.example` to `server/.env.atlas` (for Dedicated Atlas Cloud mode), and optionally `client/.env.example` to `client/.env` using your own local values. **Never commit `.env`, `.env.atlas`, `.env.atlas.jwt`, or real credentials to Git.**
+### Option A — Isolated Educational Demonstration Mode (Recommended for Offline / Internship Demos)
+Runs a self-contained disposable local MongoDB replica set pre-seeded with 25 ingredients, 9 products, synthetic demo customer/admin accounts, a **clearly labeled simulated mock payment gateway** (zero external Razorpay calls, zero real money), and a local `/dev/mailbox` email capture viewer (zero real emails, zero Atlas writes):
 
-- Normal backend defaults keep `AUTH_ENABLED=false`, `EMAIL_ENABLED=false`, and `COOKIE_ALLOW_INSECURE_HTTP=false`.
-- Dedicated Atlas Cloud mode (`npm run dev:atlas`) keeps `EMAIL_ENABLED=false` by default and stores its isolated cloud JWT secret locally in Git-ignored `server/.env.atlas.jwt`.
-- Frontend defaults to `VITE_API_BASE_URL=http://localhost:5000`.
-
----
-
-## Running & Testing the Application
-
-### Start Development Servers
 ```powershell
-# Option 1 — Dedicated Atlas Cloud Mode, Email Disabled (pizzarushcluster.9hsb7kf.mongodb.net/pizza_rush)
-# Reads Git-ignored server/.env.atlas, fails closed with zero silent local fallback, real SMTP disabled
+# Terminal 1 — Isolated Educational Demo Backend (http://localhost:5000)
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
-npm run dev:atlas
+npm run dev:demo
 
-# Option 2 — Dedicated Atlas Cloud + Gmail SMTP Mode (explicit opt-in; strict TLS verify at startup)
-# Non-delivery verify-only: npm run dev:atlas:gmail:verify
-# Live server:              npm run dev:atlas:gmail
-
-# Option 3 — Local Development Mode (isolated persistent local MongoDB RS + /dev/mailbox capture)
-# npm run dev:auth
-
-# Option 4 — Local Development + Guarded Gmail Mode
-# npm run dev:auth:gmail
-
-# Or normal fail-closed backend mode (AUTH_ENABLED=false in server/.env)
-# npm run dev
-
-# Frontend (http://localhost:5173, loopback only)
+# Terminal 2 — Frontend (http://localhost:5173)
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\client
 npm run dev -- --host localhost
 ```
+Demo Credentials (isolated local DB only, reset on stop):
+- **Demo Customer:** `demo.customer@pizzarush.local` / `DemoCustomer!2027`
+- **Demo Admin:** `demo.admin@pizzarush.local` / `DemoAdmin!2027`
+- **Simulated Capture Helper:** `POST http://localhost:5000/api/demo/simulate-capture` with `{ "gatewayOrderId": "..." }` (clearly labeled non-Razorpay educational simulation)
+- **Captured Emails Viewer:** `GET http://localhost:5000/dev/mailbox`
 
-### Automated Test Commands
+### Option B — Dedicated MongoDB Atlas Cloud Mode (`PizzaRushCluster / pizza_rush`)
+Reads Git-ignored `server/.env.atlas`, verifies strict TLSv1.3 and scoped `readWrite@pizza_rush` access, never falls back silently to local MongoDB, and preserves fail-closed commerce/payment/email locks:
+
 ```powershell
-# Backend: all 10 offline & isolated local replica-set suites (50 test blocks)
+# Verify Atlas connectivity & schema (read-only)
+Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
+npm run atlas:check
+npm run db:provision:commerce:atlas:dry-run
+
+# Start Dedicated Atlas Backend (http://localhost:5000)
+npm run dev:atlas
+```
+
+### Option C — Persistent Local Auth Development Mode
+```powershell
+Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
+npm run dev:auth
+```
+
+---
+
+## Automated Verification & QA Commands
+
+```powershell
+# Backend: all 22 offline & isolated local replica-set suites (109 tests, fake SMTP & mock gateway only)
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\server
 npm test
 
-# Frontend: lint, isolated Vitest + Testing Library suite (18 tests), production build
+# Controlled SMTP QA dry-run (0 external auth attempts, 0 real emails)
+npm run qa:smtp:commerce:dry-run
+
+# Frontend: lint, 7 Vitest suites (39 tests), production build
 Set-Location D:\Projects\OIBSIP\WebDev-L3-PizzaDelivery\client
 npm run lint
 npm test
@@ -149,34 +167,40 @@ npm run build
 
 ---
 
-## Documentation & QA Reports
+## Free-Tier Deployment Preparation (Configuration Only — Not Published)
 
-### Phase 02 — Backend & Database Foundation
-- [Backend QA Report](docs/PHASE_02_Backend_QA_Report.md)
-- [MongoDB Integration Report](docs/PHASE_02_MongoDB_Integration_Report.md)
-- [Database Schema Design](docs/PHASE_02_Database_Schema_Design.md)
-- [Database Models QA Report](docs/PHASE_02_Database_Models_QA_Report.md)
-- [Database Integration QA Report](docs/PHASE_02_Database_Integration_QA_Report.md)
+- **Frontend (Vercel Free):** Configured via `client/vercel.json` (SPA fallback rewrites + security headers). Set `VITE_API_BASE_URL` to your deployed backend HTTPS URL.
+- **Backend (Render Free):** Configured via `render.yaml` (`rootDir: server`, `healthCheckPath: /api/health`, safe fail-closed defaults). Supply `MONGODB_URI`, `JWT_ACCESS_SECRET`, `CORS_ALLOWED_ORIGINS`, and `FRONTEND_URL` privately in the Render dashboard.
+- **Database (MongoDB Atlas M0 Free):** Provision all 9 collections and 42 indexes via the guarded provisioning CLIs (`provisionAllSchema.js`, `provisionCatalogSchema.js`, `provisionCommerceSchema.js`). Keep `autoCreate=false` and `autoIndex=false`.
 
-### Phase 03 — Authentication, Email, Sessions & Frontend Integration
-- [Authentication Architecture](docs/PHASE_03_Authentication_Architecture.md)
-- [Email Verification Architecture](docs/PHASE_03_Email_Verification_Architecture.md)
-- [Password Reset Architecture](docs/PHASE_03_Password_Reset_Architecture.md)
-- [Session Management Architecture](docs/PHASE_03_Session_Management_Architecture.md)
-- [Atlas Migration & Activation Plan](docs/PHASE_03_Atlas_Migration_and_Activation_Plan.md)
-- [Step 10 Authentication QA Report](docs/PHASE_03_Step_10_Authentication_QA_Report.md)
-- [Step 11 Email Verification QA Report](docs/PHASE_03_Step_11_Email_Verification_QA_Report.md)
-- [Step 11B SMTP Integration QA Report](docs/PHASE_03_Step_11B_SMTP_Integration_QA_Report.md)
-- [Step 12 Password Reset QA Report](docs/PHASE_03_Step_12_Password_Reset_QA_Report.md)
-- [Step 13 Session Management QA Report](docs/PHASE_03_Step_13_Session_Management_QA_Report.md)
-- [Step 14A Atlas Readiness Audit](docs/PHASE_03_Step_14A_Atlas_Readiness_Audit.md)
-- [Step 14B Atlas Provisioning QA Report](docs/PHASE_03_Step_14B_Atlas_Provisioning_QA_Report.md)
-- [Step 14C Live Auth & Email QA Report](docs/PHASE_03_Step_14C_Live_Auth_Email_QA_Report.md)
-- [Step 15 Frontend Authentication Report](docs/PHASE_03_Step_15_Frontend_Authentication_Report.md)
-- [PIZZA RUSH Future Edition UI/UX Redesign Report](docs/PIZZA_RUSH_UI_UX_REDESIGN_Report.md)
-- [PIZZA RUSH Cinematic Inferno Upgrade Report](docs/PIZZA_RUSH_CINEMATIC_INFERNO_Upgrade_Report.md)
-- [Phase 03 Final Authentication Sign-Off Report](docs/PHASE_03_Final_Authentication_SignOff_Report.md)
-- [Dedicated MongoDB Atlas Project Setup Report](docs/PIZZA_RUSH_DEDICATED_ATLAS_SETUP_Report.md)
+---
 
-### Phase 04 — Real Pizza Catalog, Inventory & Custom Builder (Planned)
-- [Phase 04 Implementation Plan (Awaiting Approval)](docs/PHASE_04_Catalog_Inventory_Builder_Implementation_Plan.md)
+## Known Limitations & Honest Scope Disclosure
+
+1. **External Razorpay Test Mode (`NOT TESTED — Deferred Due to Regional Account Eligibility`):** Official Razorpay documentation confirms standard self-serve sign-up requires an Indian 10-digit mobile number (and Indian PAN/bank account for activation) with no standalone Sri Lankan student/developer sandbox portal. The full Razorpay v1 REST adapter, Hosted Checkout loader, raw-body webhook verifier, reconciliation, and refund engine are implemented and verified with mock-transport integration suites; live payment processing (`rzp_live_*`) is strictly blocked (`PRODUCTION_PAYMENT_READINESS: NOT_DECLARED`).
+2. **External Gmail SMTP Commerce QA (`SMTP_ACCEPTED` & Primary Inbox Arrival Developer-Verified):** All 4 authorized synthetic QA emails (`SMTP-01`..`SMTP-04`) were accepted by `smtp.gmail.com:465` for `pizzarush.notifications+commerceqa@gmail.com` and confirmed arrived in Gmail Primary Inbox at 9:23 PM on January 2, 2027 with zero duplicates. Detailed individual open-email rendering checks are tracked separately, the in-process dispatcher is best-effort (not a persistent transactional outbox), and Outlook/Apple Mail rendering has not been tested.
+3. **MongoDB Atlas M0 Free Tier:** No automated continuous Atlas Cloud Backups; dynamic ISP IPv4 changes require updating the `PIZZA RUSH` Atlas project's IP Access List.
+
+---
+
+## Documentation Index
+
+- **[Final Project Completion Report](docs/PIZZA_RUSH_FINAL_PROJECT_COMPLETION_REPORT.md)**
+- **[Phase 05 Final QA Sign-Off Report](docs/PHASE_05_Final_QA_SignOff_Report.md)**
+- **[REST API Documentation](docs/API_DOCUMENTATION.md)**
+- **[Phase 05 Step 29C Real SMTP Execution Report](docs/PHASE_05_Step_29C_External_SMTP_Execution_Report.md)**
+- **[Phase 05 Step 29B Atlas Commerce Index Migration Report](docs/PHASE_05_Step_29B_Atlas_Commerce_Index_Migration_Report.md)**
+- **[Phase 04 Step 21 Live Atlas Activation Report](docs/PHASE_04_Step_21_Live_Atlas_Activation_Report.md)**
+- **[Phase 03 Final Authentication Sign-Off Report](docs/PHASE_03_Final_Authentication_SignOff_Report.md)**
+- **[Dedicated MongoDB Atlas Setup Report](docs/PIZZA_RUSH_DEDICATED_ATLAS_SETUP_Report.md)**
+
+---
+
+## Internship Submission Checklist (Manual GitHub Desktop Workflow)
+
+- [x] Full-stack React + Express + MongoDB Atlas application with auth, catalog, custom 3D builder, cart, checkout, order tracking, admin inventory & commerce dashboards
+- [x] Zero committed `.env*` secrets, credentials, or local database directories
+- [x] All backend (`109/109`), frontend (`39/39`), lint (`0/0` client, `+0` server delta), production build, isolated E2E (`30/30`), and email preview (`32/32`) checks passing
+- [x] All 4 authorized commerce QA emails (`SMTP-01`..`SMTP-04`) verified arrived in Gmail Primary Inbox with zero duplicates (2027-01-02 9:23 PM)
+- [ ] Developer refreshes active IPv4 in MongoDB Atlas Project `PIZZA RUSH` if demonstrating live cloud Atlas mode
+- [ ] Developer reviews diff, commits, and pushes manually via GitHub Desktop

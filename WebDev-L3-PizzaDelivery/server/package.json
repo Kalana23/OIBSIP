@@ -4,7 +4,7 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node --test tests/models.offline.test.js tests/models.integration.test.js tests/auth.integration.test.js tests/emailVerification.integration.test.js tests/smtpSafety.test.js tests/passwordReset.integration.test.js tests/session.integration.test.js tests/provisionAuthSchema.integration.test.js tests/liveAuthEmailQa.integration.test.js tests/atlasCloudProfile.test.js tests/catalogFoundation.test.js tests/catalogApi.integration.test.js tests/builderApi.integration.test.js tests/adminCatalog.integration.test.js tests/step21AtlasTooling.integration.test.js tests/commerceReservation.integration.test.js tests/paymentWebhook.integration.test.js tests/commerceApi.integration.test.js tests/commerceEmail.test.js tests/step29BAtlasMigration.integration.test.js tests/step29CSmtpQaHarness.test.js",
+    "test": "node --test tests/models.offline.test.js tests/models.integration.test.js tests/auth.integration.test.js tests/emailVerification.integration.test.js tests/smtpSafety.test.js tests/passwordReset.integration.test.js tests/session.integration.test.js tests/provisionAuthSchema.integration.test.js tests/liveAuthEmailQa.integration.test.js tests/atlasCloudProfile.test.js tests/catalogFoundation.test.js tests/catalogApi.integration.test.js tests/builderApi.integration.test.js tests/adminCatalog.integration.test.js tests/step21AtlasTooling.integration.test.js tests/commerceReservation.integration.test.js tests/paymentWebhook.integration.test.js tests/commerceApi.integration.test.js tests/commerceEmail.test.js tests/step29BAtlasMigration.integration.test.js tests/step29CSmtpQaHarness.test.js tests/devDemoProfile.test.js",
     "test:offline": "node --test tests/models.offline.test.js",
     "test:integration": "node --test tests/models.integration.test.js",
     "test:auth": "node --test tests/auth.integration.test.js",
@@ -25,6 +25,7 @@
     "test:step28-email": "node --test tests/commerceEmail.test.js",
     "test:step29b-migration": "node --test tests/step29BAtlasMigration.integration.test.js",
     "test:step29c-smtp-qa": "node --test tests/step29CSmtpQaHarness.test.js",
+    "test:demo-profile": "node --test tests/devDemoProfile.test.js",
     "db:provision:auth": "node scripts/provisionAuthSchema.js",
     "db:provision:auth:dry-run": "node scripts/provisionAuthSchema.js --dry-run",
     "db:provision:all:spec": "node scripts/provisionAllSchema.js --spec-only",
@@ -49,6 +50,7 @@
     "dev:atlas": "node scripts/devAtlasServer.js",
     "dev:atlas:gmail": "node scripts/devAtlasServer.js --real-gmail",
     "dev:atlas:gmail:verify": "node scripts/devAtlasServer.js --real-gmail --verify-only",
+    "dev:demo": "node scripts/devDemoServer.js",
     "start": "node server.js"
   },
   "keywords": [],

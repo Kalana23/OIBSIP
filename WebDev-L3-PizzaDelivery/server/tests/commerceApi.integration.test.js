@@ -1566,9 +1566,26 @@ test('Phase 05 Step 25 — Customer & Admin Commerce REST APIs + Step 24 Safety 
       }),
     ]);
     const refundCallsAfter = primary.mock.callLog.filter((c) => c.path.includes('/refund')).length;
-    assert.equal(refundCallsAfter - refundCallsBefore, 1, 'Concurrent refund requests MUST trigger AT MOST ONE provider refund');
-    assert.ok([rf1, rf2].every((r) => r.status === 200));
-    assert.equal(rf3.status, 409);
+    assert.equal(
+      refundCallsAfter - refundCallsBefore,
+      1,
+      'Concurrent refund requests MUST trigger AT MOST ONE provider refund'
+    );
+    // Under true concurrency, either the rfKey pair (rf1+rf2 -> 200, rf3 -> 409) OR the alternate key
+    // (rf3 -> 200, rf1+rf2 -> 409) may win the atomic claim; both enforce single-refund mutual exclusion.
+    const rfKeyGroupWon = rf1.status === 200 && rf2.status === 200 && rf3.status === 409;
+    const altKeyWon = rf3.status === 200 && rf1.status === 409 && rf2.status === 409;
+    assert.ok(
+      rfKeyGroupWon || altKeyWon,
+      `Expected deterministic single-winner concurrency outcome; got statuses rf1=${rf1.status}, rf2=${rf2.status}, rf3=${rf3.status}`
+    );
+    const savedRefundPay = await PaymentModel.findById(payId).lean();
+    assert.ok(savedRefundPay.refundId, 'Winning concurrent refund must persist a single provider refundId');
+    for (const r of [rf1, rf2, rf3]) {
+      if (r.status === 200 && r.json.payment && r.json.payment.refundId) {
+        assert.equal(r.json.payment.refundId, savedRefundPay.refundId);
+      }
+    }
     // Pending refund must NOT show order as refunded yet
     assert.equal((await OrderModel.findById(ord.id).lean()).paymentStatus, 'paid');
     assert.equal((await OrderModel.findById(ord.id).lean()).fulfillmentStatus, 'delivered');

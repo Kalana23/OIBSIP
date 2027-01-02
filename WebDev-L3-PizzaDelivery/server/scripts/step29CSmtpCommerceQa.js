@@ -35,10 +35,15 @@ const OrderBase = require('../models/Order');
 const PaymentBase = require('../models/Payment');
 const ReservationBase = require('../models/Reservation');
 
-const { loadEmailConfig, normalizeRecipientAddress } = require('../config/email');
+const { loadEmailConfig, normalizeRecipientAddress, extractEmailAddress } = require('../config/email');
 const { loadCommerceConfig } = require('../config/commerce');
 const { loadPaymentConfig } = require('../config/payment');
-const { createEmailService, buildSmtpTransportOptions } = require('../services/emailService');
+const {
+  createEmailService,
+  buildSmtpTransportOptions,
+  isAmbiguousTransportError,
+  sanitizeMailError,
+} = require('../services/emailService');
 const { createBoundedEmailDispatcher } = require('../utils/emailDispatcher');
 const { createCommerceNotificationService } = require('../services/commerceNotificationService');
 const { createReservationService } = require('../services/reservationService');
@@ -197,6 +202,7 @@ function buildIsolatedEmailConfig({ mode, approvedRecipient, smtpEnv = {} }) {
 function createGuardedQaTransport({
   underlyingTransport,
   approvedRecipient,
+  senderFrom = null,
   maxEmails = MAX_ALLOWED_QA_EMAILS,
   mode = 'dry-run',
 }) {
@@ -208,10 +214,16 @@ function createGuardedQaTransport({
     throw new Error(`maxEmails must be between 1 and ${MAX_ALLOWED_QA_EMAILS}.`);
   }
 
-  let sentCount = 0;
+  const envelopeFrom = senderFrom ? extractEmailAddress(senderFrom) : null;
+
+  let attemptCount = 0;
+  let acceptedCountTotal = 0;
+  let rejectedCountTotal = 0;
+  let uncertainCountTotal = 0;
   let blockedCount = 0;
   let authAttempts = 0;
   let authVerified = false;
+  let authLatencyMs = null;
   const records = [];
 
   return {
@@ -220,41 +232,87 @@ function createGuardedQaTransport({
         return true;
       }
       authAttempts += 1;
+      const start = Date.now();
       const ok = await underlyingTransport.verify();
+      authLatencyMs = Date.now() - start;
       authVerified = Boolean(ok);
       return ok;
     },
     async sendMail(mailOptions) {
-      const target = String((mailOptions && mailOptions.to) || '').trim().toLowerCase();
+      if (!mailOptions || typeof mailOptions !== 'object') {
+        blockedCount += 1;
+        throw new Error('QA guardrail rejected empty mailOptions.');
+      }
+
+      // Strictly forbid CC, BCC, or additional envelope recipients.
+      const hasCc = Array.isArray(mailOptions.cc)
+        ? mailOptions.cc.length > 0
+        : Boolean(mailOptions.cc && String(mailOptions.cc).trim());
+      const hasBcc = Array.isArray(mailOptions.bcc)
+        ? mailOptions.bcc.length > 0
+        : Boolean(mailOptions.bcc && String(mailOptions.bcc).trim());
+      if (hasCc || hasBcc) {
+        blockedCount += 1;
+        throw new Error('QA recipient guardrail forbids CC and BCC recipients.');
+      }
+
+      if (mailOptions.envelope && mailOptions.envelope.to) {
+        const envToList = Array.isArray(mailOptions.envelope.to)
+          ? mailOptions.envelope.to
+          : [mailOptions.envelope.to];
+        if (
+          envToList.length !== 1 ||
+          String(envToList[0] || '').trim().toLowerCase() !== normalizedAllowed
+        ) {
+          blockedCount += 1;
+          throw new Error(
+            'QA recipient guardrail blocked extra or unapproved SMTP envelope recipients.'
+          );
+        }
+      }
+
+      if (Array.isArray(mailOptions.to)) {
+        blockedCount += 1;
+        throw new Error('QA recipient guardrail requires a single string recipient.');
+      }
+
+      const rawTo = String(mailOptions.to || '').trim();
+      if (rawTo.includes(',') || rawTo.includes(';')) {
+        blockedCount += 1;
+        throw new Error('QA recipient guardrail blocked multiple comma/semicolon recipients.');
+      }
+
+      const target = rawTo.toLowerCase();
       if (target !== normalizedAllowed) {
         blockedCount += 1;
         throw new Error(
           `QA recipient guardrail blocked unapproved address "${target}". Only "${normalizedAllowed}" is permitted.`
         );
       }
-      if (sentCount >= maxEmails) {
+
+      // Enforce hard attempt cap BEFORE transport submission so failed/uncertain attempts count.
+      if (attemptCount >= maxEmails) {
         blockedCount += 1;
         throw new Error(
-          `QA message cap reached (${maxEmails} email maximum). Refusing additional sends.`
+          `QA attempt budget exhausted (${maxEmails} maximum submission attempts). Refusing additional sends.`
         );
       }
 
-      const matrixEntry = QA_EMAIL_MATRIX[sentCount] || { id: `SMTP-0${sentCount + 1}` };
-      const rawSubject = String((mailOptions && mailOptions.subject) || '');
+      const slotIndex = attemptCount;
+      attemptCount += 1;
+
+      const matrixEntry = QA_EMAIL_MATRIX[slotIndex] || {
+        id: `SMTP-0${slotIndex + 1}`,
+        type: 'unknown',
+        label: 'QA Email',
+      };
+      const rawSubject = String(mailOptions.subject || '');
       const qaTaggedSubject = rawSubject.startsWith('[PIZZA RUSH QA')
         ? rawSubject
         : `[PIZZA RUSH QA — ${matrixEntry.id}] ${rawSubject}`;
 
-      const html = String((mailOptions && mailOptions.html) || '');
-      const text = String((mailOptions && mailOptions.text) || '');
-
-      const taggedOptions = {
-        ...mailOptions,
-        subject: qaTaggedSubject,
-      };
-
-      const info = await underlyingTransport.sendMail(taggedOptions);
-      sentCount += 1;
+      const html = String(mailOptions.html || '');
+      const text = String(mailOptions.text || '');
 
       const trustedLinks = (html.match(/https?:\/\/[^\s"'<>]+/gi) || []).filter((u) =>
         u.startsWith(EXPECTED_FRONTEND_URL)
@@ -262,41 +320,130 @@ function createGuardedQaTransport({
       const untrustedLinks = (html.match(/https?:\/\/[^\s"'<>]+/gi) || []).filter(
         (u) => !u.startsWith(EXPECTED_FRONTEND_URL)
       );
+      const containsCustomerPii =
+        matrixEntry.id === 'SMTP-04'
+          ? /QA Synthetic Customer|100 QA Sandbox Lane|\+91 9000000001/i.test(`${html}\n${text}`)
+          : false;
 
-      const record = {
-        id: matrixEntry.id,
-        type: matrixEntry.type,
-        label: matrixEntry.label,
-        recipient: target,
+      const resolvedEnvelopeFrom =
+        envelopeFrom || (mailOptions.from ? extractEmailAddress(mailOptions.from) : null);
+      const taggedOptions = {
+        ...mailOptions,
+        to: normalizedAllowed,
+        cc: undefined,
+        bcc: undefined,
         subject: qaTaggedSubject,
-        templateGenerated: Boolean(html.length > 100 && text.length > 40),
-        hasHtml: html.length > 100,
-        hasPlainText: text.length > 40,
-        trustedLinksCount: trustedLinks.length,
-        untrustedLinksCount: untrustedLinks.length,
-        mode,
-        smtpProviderAccepted: mode === 'send-real' ? true : false,
-        fakeTransportCaptured: mode === 'dry-run' ? true : false,
-        messageId: info && info.messageId ? String(info.messageId) : null,
-        acceptedCount: Array.isArray(info && info.accepted) ? info.accepted.length : 0,
-        rejectedCount: Array.isArray(info && info.rejected) ? info.rejected.length : 0,
-        developerInboxArrivalConfirmed:
-          mode === 'send-real' ? 'PENDING_DEVELOPER_CONFIRMATION' : 'NOT_APPLICABLE_DRY_RUN',
-        sentAt: new Date().toISOString(),
+        ...(resolvedEnvelopeFrom
+          ? {
+              envelope: {
+                from: resolvedEnvelopeFrom,
+                to: [normalizedAllowed],
+              },
+            }
+          : {}),
       };
-      records.push(record);
-      return info;
+
+      const timestamp = new Date().toISOString();
+      try {
+        const info = await underlyingTransport.sendMail(taggedOptions);
+        const acceptedArr = Array.isArray(info && info.accepted) ? info.accepted : [];
+        const rejectedArr = Array.isArray(info && info.rejected) ? info.rejected : [];
+        const providerAccepted =
+          mode === 'send-real' && acceptedArr.length > 0 && rejectedArr.length === 0;
+
+        if (mode === 'send-real') {
+          if (providerAccepted) {
+            acceptedCountTotal += 1;
+          } else {
+            rejectedCountTotal += 1;
+          }
+        }
+
+        const record = {
+          id: matrixEntry.id,
+          type: matrixEntry.type,
+          label: matrixEntry.label,
+          recipient: target,
+          envelopeRecipients: [normalizedAllowed],
+          subject: qaTaggedSubject,
+          templateGenerated: Boolean(html.length > 100 && text.length > 40),
+          hasHtml: html.length > 100,
+          hasPlainText: text.length > 40,
+          trustedLinksCount: trustedLinks.length,
+          untrustedLinksCount: untrustedLinks.length,
+          containsCustomerPii,
+          mode,
+          attemptStatus:
+            mode === 'send-real'
+              ? providerAccepted
+                ? 'SMTP_ACCEPTED'
+                : 'SMTP_REJECTED'
+              : 'DRY_RUN_CAPTURED',
+          smtpAuthenticated: mode === 'send-real' ? authVerified : false,
+          smtpProviderAccepted: providerAccepted,
+          fakeTransportCaptured: mode === 'dry-run',
+          deliveryUncertain: false,
+          messageId: info && info.messageId ? String(info.messageId) : null,
+          acceptedCount: acceptedArr.length,
+          rejectedCount: rejectedArr.length,
+          errorClassification: null,
+          developerInboxArrivalConfirmed:
+            mode === 'send-real' ? 'INBOX_CONFIRMATION_PENDING' : 'NOT_APPLICABLE_DRY_RUN',
+          timestamp,
+        };
+        records.push(record);
+        return info;
+      } catch (err) {
+        const uncertain = isAmbiguousTransportError(err);
+        if (uncertain) {
+          uncertainCountTotal += 1;
+        } else {
+          rejectedCountTotal += 1;
+        }
+        records.push({
+          id: matrixEntry.id,
+          type: matrixEntry.type,
+          label: matrixEntry.label,
+          recipient: target,
+          envelopeRecipients: [normalizedAllowed],
+          subject: qaTaggedSubject,
+          templateGenerated: Boolean(html.length > 100 && text.length > 40),
+          hasHtml: html.length > 100,
+          hasPlainText: text.length > 40,
+          trustedLinksCount: trustedLinks.length,
+          untrustedLinksCount: untrustedLinks.length,
+          containsCustomerPii,
+          mode,
+          attemptStatus: uncertain ? 'DELIVERY_UNCERTAIN' : 'SMTP_REJECTED',
+          smtpAuthenticated: mode === 'send-real' ? authVerified : false,
+          smtpProviderAccepted: false,
+          fakeTransportCaptured: false,
+          deliveryUncertain: uncertain,
+          messageId: null,
+          acceptedCount: 0,
+          rejectedCount: uncertain ? 0 : 1,
+          errorClassification: sanitizeMailError(err),
+          developerInboxArrivalConfirmed: 'NOT_CONFIRMED',
+          timestamp,
+        });
+        throw err;
+      }
     },
     getSummary() {
       return {
         mode,
         approvedRecipient: normalizedAllowed,
         maxEmails,
-        sentCount,
+        attemptCount,
+        sentCount: attemptCount,
+        smtpAcceptedCount: acceptedCountTotal,
+        smtpRejectedCount: rejectedCountTotal,
+        smtpDeliveryUncertainCount: uncertainCountTotal,
         blockedCount,
         externalAuthAttempts: authAttempts,
         externalAuthVerified: authVerified,
-        externalEmailsSent: mode === 'send-real' ? sentCount : 0,
+        externalAuthLatencyMs: authLatencyMs,
+        externalEmailsSent: mode === 'send-real' ? acceptedCountTotal : 0,
         records: records.slice(),
       };
     },
@@ -442,6 +589,7 @@ async function runControlledSmtpQa({
   const guardedTransport = createGuardedQaTransport({
     underlyingTransport,
     approvedRecipient: normalizedRecipient,
+    senderFrom: emailConfig.from,
     maxEmails: MAX_ALLOWED_QA_EMAILS,
     mode,
   });
@@ -709,9 +857,16 @@ async function runControlledSmtpQa({
     const transportSummary = guardedTransport.getSummary();
     const updatedOrder = (statusRes && statusRes.order) || statusRes;
     const adjustedIngredient = (adjustRes && adjustRes.ingredient) || adjustRes;
+    const allOk =
+      mode === 'send-real'
+        ? transportSummary.attemptCount === MAX_ALLOWED_QA_EMAILS &&
+          transportSummary.smtpAcceptedCount === MAX_ALLOWED_QA_EMAILS &&
+          transportSummary.smtpRejectedCount === 0 &&
+          transportSummary.smtpDeliveryUncertainCount === 0
+        : transportSummary.attemptCount === MAX_ALLOWED_QA_EMAILS;
 
     return {
-      status: transportSummary.sentCount === MAX_ALLOWED_QA_EMAILS ? 'PASS' : 'FAIL',
+      status: allOk ? 'PASS' : 'FAIL',
       mode,
       isolatedDatabase: rs.dbName,
       liveAtlasWrites: 0,

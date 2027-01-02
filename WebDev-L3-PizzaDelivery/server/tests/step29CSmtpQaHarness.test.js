@@ -113,6 +113,39 @@ test('STEP 29C SMTP QA Harness — enforces dry-run default, explicit recipient 
     () => guarded.sendMail({ to: 'stranger@gmail.com', subject: 'Test', html: '<p>x</p>', text: 'x' }),
     /blocked unapproved address/i
   );
+  await assert.rejects(
+    () =>
+      guarded.sendMail({
+        to: 'approved@gmail.com',
+        cc: 'extra@gmail.com',
+        subject: 'CC Test',
+        html: '<p>x</p>',
+        text: 'x',
+      }),
+    /forbids CC and BCC/i
+  );
+  await assert.rejects(
+    () =>
+      guarded.sendMail({
+        to: 'approved@gmail.com',
+        bcc: 'hidden@gmail.com',
+        subject: 'BCC Test',
+        html: '<p>x</p>',
+        text: 'x',
+      }),
+    /forbids CC and BCC/i
+  );
+  await assert.rejects(
+    () =>
+      guarded.sendMail({
+        to: 'approved@gmail.com',
+        envelope: { from: 'sender@gmail.com', to: ['approved@gmail.com', 'extra@gmail.com'] },
+        subject: 'Envelope Test',
+        html: '<p>x</p>',
+        text: 'x',
+      }),
+    /extra or unapproved SMTP envelope/i
+  );
   assert.equal(underlyingCalls, 0);
 
   for (let i = 1; i <= MAX_ALLOWED_QA_EMAILS; i += 1) {
@@ -125,10 +158,55 @@ test('STEP 29C SMTP QA Harness — enforces dry-run default, explicit recipient 
   }
   await assert.rejects(
     () => guarded.sendMail({ to: 'approved@gmail.com', subject: 'Fifth', html: '<p>x</p>', text: 'x' }),
-    /cap reached/i
+    /attempt budget exhausted/i
   );
   assert.equal(underlyingCalls, MAX_ALLOWED_QA_EMAILS);
-  assert.equal(guarded.getSummary().blockedCount, 2);
+  assert.equal(guarded.getSummary().blockedCount, 5);
+
+  // 6. Failed and uncertain submissions count toward the 4-attempt budget (no retry bypass)
+  let failCalls = 0;
+  const failingGuarded = createGuardedQaTransport({
+    underlyingTransport: {
+      async verify() {
+        return true;
+      },
+      async sendMail() {
+        failCalls += 1;
+        const err = new Error(failCalls % 2 === 0 ? 'Connection timed out' : '550 Rejected');
+        err.code = failCalls % 2 === 0 ? 'ETIMEDOUT' : 'EENVELOPE';
+        throw err;
+      },
+    },
+    approvedRecipient: 'approved@gmail.com',
+    maxEmails: MAX_ALLOWED_QA_EMAILS,
+    mode: 'send-real',
+  });
+  for (let i = 1; i <= MAX_ALLOWED_QA_EMAILS; i += 1) {
+    await assert.rejects(() =>
+      failingGuarded.sendMail({
+        to: 'approved@gmail.com',
+        subject: `Fail ${i}`,
+        html: `<p>${'x'.repeat(120)}</p>`,
+        text: 'y'.repeat(50),
+      })
+    );
+  }
+  await assert.rejects(
+    () =>
+      failingGuarded.sendMail({
+        to: 'approved@gmail.com',
+        subject: 'Fifth After Failures',
+        html: '<p>x</p>',
+        text: 'x',
+      }),
+    /attempt budget exhausted/i
+  );
+  assert.equal(failCalls, MAX_ALLOWED_QA_EMAILS);
+  const failSummary = failingGuarded.getSummary();
+  assert.equal(failSummary.attemptCount, 4);
+  assert.equal(failSummary.smtpAcceptedCount, 0);
+  assert.equal(failSummary.smtpRejectedCount, 2);
+  assert.equal(failSummary.smtpDeliveryUncertainCount, 2);
 });
 
 test('STEP 29C Isolated Dry-Run — generates exact 4 synthetic QA emails (SMTP-01..SMTP-04) on disposable replica set with 0 external calls', async () => {
@@ -157,6 +235,8 @@ test('STEP 29C Isolated Dry-Run — generates exact 4 synthetic QA emails (SMTP-
     assert.equal(rec.hasHtml, true);
     assert.equal(rec.hasPlainText, true);
     assert.equal(rec.untrustedLinksCount, 0);
+    assert.equal(rec.containsCustomerPii, false);
+    assert.deepEqual(rec.envelopeRecipients, ['qa-dryrun@pizzarush.local']);
     assert.ok(rec.subject.startsWith(`[PIZZA RUSH QA — ${rec.id}]`));
     assert.equal(rec.smtpProviderAccepted, false);
     assert.equal(rec.fakeTransportCaptured, true);
