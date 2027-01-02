@@ -16,6 +16,9 @@ const AuthSessionBase = require('../models/AuthSession');
 const PizzaBase = require('../models/Pizza');
 const IngredientBase = require('../models/Ingredient');
 const StockMovementBase = require('../models/StockMovement');
+const OrderBase = require('../models/Order');
+const PaymentBase = require('../models/Payment');
+const ReservationBase = require('../models/Reservation');
 const { createApp } = require('../app');
 const { ensureSrvDnsResolvers } = require('../config/db');
 const { loadAuthConfig } = require('../config/auth');
@@ -305,6 +308,44 @@ function getOrCreateAtlasJwtSecret(parsedEnv) {
   return generated;
 }
 
+function bindDedicatedAtlasModels(connection) {
+  if (!connection || typeof connection.model !== 'function') {
+    throw new Error('A valid dedicated Mongoose connection is required to bind Atlas models.');
+  }
+
+  return {
+    User: connection.model('User', UserBase.schema, UserBase.collection.collectionName),
+    AuthToken: connection.model(
+      'AuthToken',
+      AuthTokenBase.schema,
+      AuthTokenBase.collection.collectionName
+    ),
+    AuthSession: connection.model(
+      'AuthSession',
+      AuthSessionBase.schema,
+      AuthSessionBase.collection.collectionName
+    ),
+    Pizza: connection.model('Pizza', PizzaBase.schema, PizzaBase.collection.collectionName),
+    Ingredient: connection.model(
+      'Ingredient',
+      IngredientBase.schema,
+      IngredientBase.collection.collectionName
+    ),
+    StockMovement: connection.model(
+      'StockMovement',
+      StockMovementBase.schema,
+      StockMovementBase.collection.collectionName
+    ),
+    Order: connection.model('Order', OrderBase.schema, OrderBase.collection.collectionName),
+    Payment: connection.model('Payment', PaymentBase.schema, PaymentBase.collection.collectionName),
+    Reservation: connection.model(
+      'Reservation',
+      ReservationBase.schema,
+      ReservationBase.collection.collectionName
+    ),
+  };
+}
+
 async function startDedicatedAtlasServer(options = {}) {
   const cli = parseCliFlags();
   const realGmailMode = options.realGmail !== undefined ? Boolean(options.realGmail) : cli.realGmail;
@@ -477,12 +518,7 @@ async function startDedicatedAtlasServer(options = {}) {
     return summary;
   }
 
-  const UserModel = connection.model('User', UserBase.schema);
-  const AuthTokenModel = connection.model('AuthToken', AuthTokenBase.schema);
-  const AuthSessionModel = connection.model('AuthSession', AuthSessionBase.schema);
-  const PizzaModel = connection.model('Pizza', PizzaBase.schema);
-  const IngredientModel = connection.model('Ingredient', IngredientBase.schema);
-  const StockMovementModel = connection.model('StockMovement', StockMovementBase.schema);
+  const models = bindDedicatedAtlasModels(connection);
 
   const emailService = createEmailService({
     emailConfig,
@@ -493,14 +529,7 @@ async function startDedicatedAtlasServer(options = {}) {
   const app = createApp({
     authConfig,
     emailConfig,
-    models: {
-      User: UserModel,
-      AuthToken: AuthTokenModel,
-      AuthSession: AuthSessionModel,
-      Pizza: PizzaModel,
-      Ingredient: IngredientModel,
-      StockMovement: StockMovementModel,
-    },
+    models,
     emailService,
     emailDispatcher,
     mountExtraRoutes(expressApp) {
@@ -617,5 +646,6 @@ module.exports = {
   validateAtlasUri,
   loadCloudGmailEmailConfig,
   createGuardedAtlasGmailTransport,
+  bindDedicatedAtlasModels,
   startDedicatedAtlasServer,
 };
