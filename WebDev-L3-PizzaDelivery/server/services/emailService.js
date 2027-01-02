@@ -1,9 +1,15 @@
 const nodemailer = require('nodemailer');
 const AppError = require('../utils/appError');
+const { normalizeRecipientAddress } = require('../config/email');
 const { buildVerificationEmail } = require('../templates/verifyEmail.template');
 const { buildSmtpTestEmail } = require('../templates/smtpTestEmail.template');
 const { buildPasswordResetEmail } = require('../templates/resetPassword.template');
 const { buildPasswordChangedEmail } = require('../templates/passwordChanged.template');
+const { buildOrderConfirmedEmail } = require('../templates/orderConfirmed.template');
+const { buildOrderStatusEmail } = require('../templates/orderStatus.template');
+const { buildOrderCancelledEmail } = require('../templates/orderCancelled.template');
+const { buildOrderRefundedEmail } = require('../templates/orderRefunded.template');
+const { buildLowStockAlertEmail } = require('../templates/lowStockAlert.template');
 const { redactSensitiveText } = require('../utils/sanitize');
 
 function sanitizeMailError(error, secrets = []) {
@@ -16,6 +22,22 @@ function sanitizeMailError(error, secrets = []) {
     }
   }
   return msg;
+}
+
+function isAmbiguousTransportError(error) {
+  if (!error) return false;
+  const code = String(error.code || '').toUpperCase();
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    code === 'ETIMEDOUT' ||
+    code === 'ESOCKET' ||
+    code === 'ECONNRESET' ||
+    code === 'EPIPE' ||
+    msg.includes('timed out') ||
+    msg.includes('timeout') ||
+    msg.includes('socket closed') ||
+    msg.includes('connection reset')
+  );
 }
 
 function buildSmtpTransportOptions(emailConfig) {
@@ -73,6 +95,86 @@ function createEmailService({ emailConfig, transport = null }) {
     return cachedTransporter;
   }
 
+  function assertCommerceEmailsAllowed() {
+    if (!emailConfig || !emailConfig.enabled) {
+      throw new AppError(503, 'Global email delivery is disabled.', {
+        code: 'EMAIL_DISABLED',
+      });
+    }
+    if (!emailConfig.valid) {
+      throw new AppError(503, 'Email delivery configuration is invalid.', {
+        code: 'EMAIL_MISCONFIGURED',
+      });
+    }
+    if (!emailConfig.commerceEmailsEnabled) {
+      throw new AppError(503, 'Commerce transactional emails are disabled.', {
+        code: 'COMMERCE_EMAILS_DISABLED',
+      });
+    }
+  }
+
+  function assertLowStockAlertsAllowed() {
+    if (!emailConfig || !emailConfig.enabled) {
+      throw new AppError(503, 'Global email delivery is disabled.', {
+        code: 'EMAIL_DISABLED',
+      });
+    }
+    if (!emailConfig.valid) {
+      throw new AppError(503, 'Email delivery configuration is invalid.', {
+        code: 'EMAIL_MISCONFIGURED',
+      });
+    }
+    if (!emailConfig.lowStockAlertsEnabled) {
+      throw new AppError(503, 'Low-stock administrator alerts are disabled.', {
+        code: 'LOW_STOCK_ALERTS_DISABLED',
+      });
+    }
+    if (!emailConfig.adminAlertEmail || emailConfig.lowStockAlertValidationError) {
+      throw new AppError(
+        503,
+        emailConfig.lowStockAlertValidationError ||
+          'Valid ADMIN_ALERT_EMAIL is required for low-stock alerts.',
+        { code: 'LOW_STOCK_ALERT_MISCONFIGURED' }
+      );
+    }
+  }
+
+  async function deliverCommerceMail({ to, subject, html, text, logLabel }) {
+    const safeTo = normalizeRecipientAddress(to);
+    if (!safeTo) {
+      throw new AppError(400, 'Invalid email recipient address.', {
+        code: 'INVALID_EMAIL_RECIPIENT',
+      });
+    }
+
+    const transporter = getTransporter();
+    try {
+      const info = await transporter.sendMail({
+        from: emailConfig.from,
+        to: safeTo,
+        subject,
+        html,
+        text,
+      });
+      return {
+        status: 'transport_accepted',
+        sent: true,
+        messageId: info && info.messageId ? String(info.messageId) : null,
+      };
+    } catch (error) {
+      const safeMsg = sanitizeMailError(error, getSecretList());
+      const ambiguous = isAmbiguousTransportError(error);
+      const outcomeCode = ambiguous ? 'EMAIL_DELIVERY_UNCERTAIN' : 'EMAIL_DELIVERY_FAILED';
+      console.error(
+        `[EMAIL] ${logLabel} ${ambiguous ? 'delivery outcome uncertain' : 'delivery failed'}: ${safeMsg}`
+      );
+      throw new AppError(502, `Unable to confirm ${logLabel} delivery at this time.`, {
+        code: outcomeCode,
+        details: { ambiguousOutcome: ambiguous },
+      });
+    }
+  }
+
   function buildVerificationLink(rawToken) {
     // Carry token in URL fragment (#token=...) so proxies and servers never log it in access logs.
     return `${emailConfig.frontendUrl}/verify-email#token=${encodeURIComponent(rawToken)}`;
@@ -99,6 +201,10 @@ function createEmailService({ emailConfig, transport = null }) {
       });
     }
   }
+
+  // -------------------------------------------------------------------------
+  // Existing Phase 03 Authentication & SMTP Test Methods (Preserved Identically)
+  // -------------------------------------------------------------------------
 
   async function sendVerificationEmail({ to, fullName, rawToken }) {
     const transporter = getTransporter();
@@ -221,11 +327,129 @@ function createEmailService({ emailConfig, transport = null }) {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Phase 05 Step 28 Opt-In Commerce & Low-Stock Email Methods
+  // -------------------------------------------------------------------------
+
+  async function sendOrderConfirmedEmail({ to, customerName, order, confirmedAt = null }) {
+    assertCommerceEmailsAllowed();
+    const { subject, html, text } = buildOrderConfirmedEmail({
+      customerName,
+      order,
+      confirmedAt,
+      frontendUrl: emailConfig.frontendUrl,
+    });
+    return deliverCommerceMail({
+      to,
+      subject,
+      html,
+      text,
+      logLabel: 'order confirmation email',
+    });
+  }
+
+  async function sendOrderStatusEmail({
+    to,
+    customerName,
+    order,
+    fulfillmentStatus,
+    changedAt = null,
+  }) {
+    assertCommerceEmailsAllowed();
+    const { subject, html, text } = buildOrderStatusEmail({
+      customerName,
+      order,
+      fulfillmentStatus,
+      changedAt,
+      frontendUrl: emailConfig.frontendUrl,
+    });
+    return deliverCommerceMail({
+      to,
+      subject,
+      html,
+      text,
+      logLabel: `order status (${fulfillmentStatus}) email`,
+    });
+  }
+
+  async function sendOrderCancelledEmail({
+    to,
+    customerName,
+    order,
+    cancellationCode = '',
+    cancelledAt = null,
+  }) {
+    assertCommerceEmailsAllowed();
+    const { subject, html, text } = buildOrderCancelledEmail({
+      customerName,
+      order,
+      cancellationCode,
+      cancelledAt,
+      frontendUrl: emailConfig.frontendUrl,
+    });
+    return deliverCommerceMail({
+      to,
+      subject,
+      html,
+      text,
+      logLabel: 'order cancellation email',
+    });
+  }
+
+  async function sendOrderRefundedEmail({
+    to,
+    customerName,
+    order,
+    payment,
+    refundedAt = null,
+  }) {
+    assertCommerceEmailsAllowed();
+    const { subject, html, text } = buildOrderRefundedEmail({
+      customerName,
+      order,
+      payment,
+      refundedAt,
+      frontendUrl: emailConfig.frontendUrl,
+    });
+    return deliverCommerceMail({
+      to,
+      subject,
+      html,
+      text,
+      logLabel: 'processed refund email',
+    });
+  }
+
+  /**
+   * Sends low-stock / out-of-stock administrator alert exclusively to the validated
+   * server-configured ADMIN_ALERT_EMAIL (never accepts caller-supplied recipients).
+   */
+  async function sendLowStockAlertEmail({ ingredient, triggeredAt = null }) {
+    assertLowStockAlertsAllowed();
+    const { subject, html, text } = buildLowStockAlertEmail({
+      ingredient,
+      triggeredAt,
+      frontendUrl: emailConfig.frontendUrl,
+    });
+    return deliverCommerceMail({
+      to: emailConfig.adminAlertEmail,
+      subject,
+      html,
+      text,
+      logLabel: 'low-stock admin alert',
+    });
+  }
+
   return {
     sendVerificationEmail,
     sendPasswordResetEmail,
     sendPasswordChangedEmail,
     sendSmtpTestEmail,
+    sendOrderConfirmedEmail,
+    sendOrderStatusEmail,
+    sendOrderCancelledEmail,
+    sendOrderRefundedEmail,
+    sendLowStockAlertEmail,
     verifyTransport,
     buildVerificationLink,
     buildPasswordResetLink,
@@ -236,4 +460,5 @@ module.exports = {
   createEmailService,
   buildSmtpTransportOptions,
   sanitizeMailError,
+  isAmbiguousTransportError,
 };

@@ -128,6 +128,7 @@ function createInventoryService({
   IngredientModel,
   StockMovementModel,
   UserModel,
+  commerceNotificationService = null,
   testHooks = null,
 }) {
   async function runInTransaction(workFn) {
@@ -617,6 +618,25 @@ function createInventoryService({
           movement: createdMoves[0].toObject(),
         };
       });
+
+      // Strictly post-commit low-stock admin alert evaluation for committed decrease adjustments only.
+      if (
+        !txResult.idempotentReplay &&
+        direction === 'decrease' &&
+        txResult.ingredient &&
+        commerceNotificationService &&
+        typeof commerceNotificationService.evaluateAndNotifyLowStockAlerts === 'function'
+      ) {
+        try {
+          await commerceNotificationService.evaluateAndNotifyLowStockAlerts({
+            ingredientIds: [String(txResult.ingredient._id)],
+            triggerSource: 'adjustment_decrease',
+            now: new Date(),
+          });
+        } catch {
+          // Never fail committed stock adjustment due to alert evaluation error.
+        }
+      }
 
       return {
         idempotentReplay: txResult.idempotentReplay,

@@ -140,6 +140,7 @@ function createOrderService({
   ReservationModel,
   reservationService,
   commerceConfig = loadCommerceConfig(),
+  commerceNotificationService = null,
 }) {
   const conn = OrderModel.db || mongoose.connection;
 
@@ -612,7 +613,7 @@ function createOrderService({
       });
     }
 
-    return runWithTransactionRetry(conn, async (session) => {
+    const committedOrder = await runWithTransactionRetry(conn, async (session) => {
       const order = await OrderModel.findById(orderId).session(session);
       if (!order) {
         throw new AppError(404, 'Order not found.', { code: 'ORDER_NOT_FOUND' });
@@ -655,6 +656,23 @@ function createOrderService({
 
       return updated.toObject();
     });
+
+    if (
+      commerceNotificationService &&
+      typeof commerceNotificationService.notifyOrderFulfillmentStatus === 'function'
+    ) {
+      try {
+        commerceNotificationService.notifyOrderFulfillmentStatus({
+          order: committedOrder,
+          fulfillmentStatus: nextFulfillmentStatus,
+          changedAt: now,
+        });
+      } catch {
+        // Post-commit email failure must never convert a committed transition into an API error.
+      }
+    }
+
+    return committedOrder;
   }
 
   return {

@@ -44,6 +44,7 @@ function createPaymentService({
   paymentConfig = loadPaymentConfig(),
   gatewayAdapter = null,
   httpClient = null,
+  commerceNotificationService = null,
   testHooks = null,
 }) {
   const conn = OrderModel.db || mongoose.connection;
@@ -474,7 +475,7 @@ function createPaymentService({
       });
     }
 
-    return runWithTransactionRetry(conn, async (session) => {
+    const txResult = await runWithTransactionRetry(conn, async (session) => {
       let payment = null;
       if (paymentId) {
         payment = await PaymentModel.findById(paymentId).session(session);
@@ -687,6 +688,46 @@ function createPaymentService({
         reservation: consumeResult.reservation,
       };
     });
+
+    // Strictly post-commit notification dispatch (never inside transaction callback)
+    if (
+      txResult &&
+      txResult.status === 'VERIFIED' &&
+      txResult.idempotentReplay === false &&
+      txResult.latePaymentFlagged === false &&
+      txResult.duplicateCapture === false &&
+      commerceNotificationService
+    ) {
+      if (typeof commerceNotificationService.notifyOrderConfirmed === 'function') {
+        try {
+          commerceNotificationService.notifyOrderConfirmed({
+            order: txResult.order,
+            confirmedAt: now,
+          });
+        } catch {
+          // Never fail committed payment verification due to email dispatch error
+        }
+      }
+
+      if (
+        txResult.reservation &&
+        Array.isArray(txResult.reservation.items) &&
+        txResult.reservation.items.length > 0 &&
+        typeof commerceNotificationService.evaluateAndNotifyLowStockAlerts === 'function'
+      ) {
+        try {
+          await commerceNotificationService.evaluateAndNotifyLowStockAlerts({
+            ingredientIds: txResult.reservation.items.map((item) => String(item.ingredient)),
+            triggerSource: 'consume',
+            now,
+          });
+        } catch {
+          // Never fail committed payment verification due to low-stock alert evaluation
+        }
+      }
+    }
+
+    return txResult;
   }
 
   /**
@@ -812,7 +853,7 @@ function createPaymentService({
     eventId = null,
     now = new Date(),
   }) {
-    return runWithTransactionRetry(conn, async (session) => {
+    const txResult = await runWithTransactionRetry(conn, async (session) => {
       const payment = await PaymentModel.findOne({
         gateway: paymentConfig.provider,
         gatewayOrderId,
@@ -919,6 +960,27 @@ function createPaymentService({
         reservation: rel.reservation,
       };
     });
+
+    if (
+      txResult &&
+      txResult.status === 'FAILED_AND_RELEASED' &&
+      txResult.idempotentReplay === false &&
+      txResult.order &&
+      commerceNotificationService &&
+      typeof commerceNotificationService.notifyOrderCancelled === 'function'
+    ) {
+      try {
+        commerceNotificationService.notifyOrderCancelled({
+          order: txResult.order,
+          cancellationCode: 'payment_failed_confirmed',
+          cancelledAt: now,
+        });
+      } catch {
+        // Post-commit email failure must never affect committed failure release.
+      }
+    }
+
+    return txResult;
   }
 
   /**
@@ -939,7 +1001,7 @@ function createPaymentService({
       });
     }
 
-    return runWithTransactionRetry(conn, async (session) => {
+    const txResult = await runWithTransactionRetry(conn, async (session) => {
       let payment = null;
       let isSecondaryCaptureRefund = false;
 
@@ -1151,6 +1213,28 @@ function createPaymentService({
         payment: payment.toObject(),
       };
     });
+
+    if (
+      txResult &&
+      txResult.status === 'REFUNDED' &&
+      txResult.idempotentReplay === false &&
+      txResult.order &&
+      txResult.payment &&
+      commerceNotificationService &&
+      typeof commerceNotificationService.notifyOrderRefunded === 'function'
+    ) {
+      try {
+        commerceNotificationService.notifyOrderRefunded({
+          order: txResult.order,
+          payment: txResult.payment,
+          refundedAt: now,
+        });
+      } catch {
+        // Post-commit refund email failure must never affect committed refund state.
+      }
+    }
+
+    return txResult;
   }
 
   /**
@@ -1809,6 +1893,25 @@ function createPaymentService({
           },
         }
       );
+    }
+
+    if (
+      rel &&
+      !rel.idempotentReplay &&
+      rel.order &&
+      rel.order.fulfillmentStatus === 'cancelled' &&
+      commerceNotificationService &&
+      typeof commerceNotificationService.notifyOrderCancelled === 'function'
+    ) {
+      try {
+        commerceNotificationService.notifyOrderCancelled({
+          order: rel.order,
+          cancellationCode: String(reason || 'customer_cancelled'),
+          cancelledAt: now,
+        });
+      } catch {
+        // Post-commit cancellation email failure must never affect committed cancellation.
+      }
     }
 
     return {

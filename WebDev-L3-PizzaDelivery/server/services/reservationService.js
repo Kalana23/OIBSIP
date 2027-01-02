@@ -115,6 +115,7 @@ function createReservationService({
   StockMovementModel,
   PaymentModel = null,
   commerceConfig = loadCommerceConfig(),
+  commerceNotificationService = null,
   testHooks = null,
 }) {
   const conn = OrderModel.db || mongoose.connection;
@@ -833,6 +834,24 @@ function createReservationService({
           if (isTracked) summary.sweptTrackedCount += 1;
           else summary.sweptUntrackedCount += 1;
           summary.releasedOrderIds.push(idStr);
+
+          if (
+            outcome.rel &&
+            !outcome.rel.idempotentReplay &&
+            outcome.rel.order &&
+            commerceNotificationService &&
+            typeof commerceNotificationService.notifyOrderCancelled === 'function'
+          ) {
+            try {
+              commerceNotificationService.notifyOrderCancelled({
+                order: outcome.rel.order,
+                cancellationCode: 'expired_unpaid_timeout',
+                cancelledAt: now,
+              });
+            } catch {
+              // Post-commit email failure must never affect completed expiration sweep.
+            }
+          }
         }
       } catch (err) {
         if (err && (err.code === 'ORDER_ALREADY_PAID' || err.code === 'RESERVATION_CONFLICT')) {

@@ -16,6 +16,7 @@ const PaymentDefaultModel = require('./models/Payment');
 const ReservationDefaultModel = require('./models/Reservation');
 const { createEmailService } = require('./services/emailService');
 const { createBoundedEmailDispatcher } = require('./utils/emailDispatcher');
+const { createCommerceNotificationService } = require('./services/commerceNotificationService');
 const { createAuthService } = require('./services/authService');
 const { createAuthController } = require('./controllers/authController');
 const { createAuthMiddleware } = require('./middleware/authMiddleware');
@@ -81,6 +82,24 @@ function createApp(options = {}) {
 
   app.disable('x-powered-by');
 
+  const emailService =
+    options.emailService ||
+    createEmailService({
+      emailConfig,
+      transport: options.emailTransport || null,
+    });
+  const emailDispatcher = options.emailDispatcher || createBoundedEmailDispatcher();
+  const commerceNotificationService =
+    options.commerceNotificationService ||
+    createCommerceNotificationService({
+      UserModel,
+      IngredientModel,
+      emailConfig,
+      emailService,
+      emailDispatcher,
+      onEvent: options.onCommerceNotificationEvent || null,
+    });
+
   // Raw-body payment webhook route MUST be mounted BEFORE global express.json() and rejectNoSqlInjection
   // so HMAC-SHA256 verification operates on exact wire bytes without JSON re-serialization.
   const reservationService =
@@ -92,6 +111,7 @@ function createApp(options = {}) {
       StockMovementModel,
       PaymentModel,
       commerceConfig,
+      commerceNotificationService,
       testHooks: options.testHooks || null,
     });
   const orderService =
@@ -105,6 +125,7 @@ function createApp(options = {}) {
       PaymentModel,
       reservationService,
       commerceConfig,
+      commerceNotificationService,
       testHooks: options.testHooks || null,
     });
   const paymentService =
@@ -119,6 +140,7 @@ function createApp(options = {}) {
       paymentConfig,
       gatewayAdapter: options.paymentGatewayAdapter || null,
       httpClient: options.paymentHttpClient || null,
+      commerceNotificationService,
       testHooks: options.testHooks || null,
     });
   const webhookService =
@@ -209,14 +231,6 @@ function createApp(options = {}) {
     });
   });
 
-  const emailService =
-    options.emailService ||
-    createEmailService({
-      emailConfig,
-      transport: options.emailTransport || null,
-    });
-  const emailDispatcher = options.emailDispatcher || createBoundedEmailDispatcher();
-
   const authService = createAuthService({
     UserModel,
     AuthTokenModel,
@@ -265,6 +279,7 @@ function createApp(options = {}) {
     IngredientModel,
     StockMovementModel,
     UserModel,
+    commerceNotificationService,
     testHooks: options.testHooks || null,
   });
   const adminCatalogController = createAdminCatalogController({ adminCatalogService });
