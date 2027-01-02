@@ -2352,3 +2352,119 @@
     animation: none;
   }
 }
+
+/* ==========================================================================
+   PHASE 05 STEP 27 — ADMIN COMMERCE OPERATIONS, MODALS & RESPONSIVE TABLES
+   ========================================================================== */
+.pr-admin-main-col {
+  min-width: 0;
+}
+
+.pr-admin-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.pr-admin-filter-search {
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 320px;
+}
+
+.pr-admin-filter-select,
+.pr-admin-filter-date {
+  width: auto;
+  max-width: 100%;
+}
+
+.pr-admin-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--pr-cream);
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--pr-border);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+}
+
+.pr-admin-action-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.pr-admin-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-width: 100%;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.pr-admin-detail-dialog {
+  width: min(980px, calc(100vw - 24px));
+  max-width: 100%;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.pr-admin-detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pr-admin-detail-header-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pr-admin-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.pr-admin-detail-meta-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pr-admin-refund-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--pr-border);
+  margin-bottom: 14px;
+  font-size: 13.5px;
+}
+
+@media (max-width: 820px) {
+  .pr-admin-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .pr-admin-filter-search,
+  .pr-admin-filter-select,
+  .pr-admin-filter-date {
+    width: 100%;
+    max-width: 100%;
+    flex: 1 1 100%;
+  }
+}

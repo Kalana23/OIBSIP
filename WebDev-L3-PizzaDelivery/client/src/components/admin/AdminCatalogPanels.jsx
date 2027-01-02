@@ -16,13 +16,12 @@ const ALL_PRODUCT_CATEGORIES = [...PIZZA_CATEGORIES, 'sides', 'drinks', 'dessert
 const ITEM_KINDS = ['pizza', 'side', 'drink', 'dessert'];
 const HEAT_LEVELS = ['None', 'Mild', 'Medium', 'Hot', 'Extra Hot'];
 const INGREDIENT_CATEGORIES = ['base', 'sauce', 'cheese', 'vegetable', 'meat'];
-const MOVEMENT_TYPES = [
-  'initial_seed',
-  'restock',
-  'adjustment',
-  'reservation_hold',
-  'reservation_release',
-  'order_commit',
+const MOVEMENT_TYPE_OPTIONS = [
+  { value: 'restock', label: 'Restock' },
+  { value: 'reserve', label: 'Reserve' },
+  { value: 'release', label: 'Release' },
+  { value: 'consume', label: 'Consume' },
+  { value: 'adjustment', label: 'Adjustment' },
 ];
 
 function generateIdempotencyKey(prefix, entityId = '') {
@@ -95,27 +94,48 @@ function formatStockAlertLabel(state) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. OVERVIEW PANEL (Authoritative Global Summary Counts)
+// 1. OVERVIEW PANEL (Authoritative Global Catalog + Commerce Summary Counts)
 // ---------------------------------------------------------------------------
-export function AdminOverviewPanel({ adminClient, refreshToken }) {
+export function AdminOverviewPanel({
+  adminClient,
+  adminCommerceClient = null,
+  refreshToken,
+  onNavigateModule = null,
+}) {
   const [summary, setSummary] = useState(null);
+  const [commerceOverview, setCommerceOverview] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [commerceLoading, setCommerceLoading] = useState(Boolean(adminCommerceClient));
   const [error, setError] = useState('');
+  const [commerceError, setCommerceError] = useState('');
 
   const loadSummary = useCallback(
     async (signal) => {
       setLoading(true);
+      setCommerceLoading(Boolean(adminCommerceClient));
       setError('');
-      try {
-        const [allPizzas, activePizzas, inactivePizzas, ingredientsRes] = await Promise.all([
-          adminClient.listPizzas({ limit: 1 }, { signal }),
-          adminClient.listPizzas({ isActive: true, limit: 1 }, { signal }),
-          adminClient.listPizzas({ isActive: false, limit: 1 }, { signal }),
-          adminClient.listIngredients({ limit: 1 }, { signal }),
-        ]);
+      setCommerceError('');
 
-        if (signal?.aborted) return;
+      const catalogPromise = Promise.all([
+        adminClient.listPizzas({ limit: 1 }, { signal }),
+        adminClient.listPizzas({ isActive: true, limit: 1 }, { signal }),
+        adminClient.listPizzas({ isActive: false, limit: 1 }, { signal }),
+        adminClient.listIngredients({ limit: 1 }, { signal }),
+      ]);
 
+      const commercePromise = adminCommerceClient
+        ? adminCommerceClient.getCommerceOverview({ signal })
+        : Promise.resolve(null);
+
+      const [catalogResult, commerceResult] = await Promise.allSettled([
+        catalogPromise,
+        commercePromise,
+      ]);
+
+      if (signal?.aborted) return;
+
+      if (catalogResult.status === 'fulfilled') {
+        const [allPizzas, activePizzas, inactivePizzas, ingredientsRes] = catalogResult.value;
         setSummary({
           totalProducts: allPizzas?.pagination?.totalItems ?? 0,
           activeProducts: activePizzas?.pagination?.totalItems ?? 0,
@@ -125,14 +145,37 @@ export function AdminOverviewPanel({ adminClient, refreshToken }) {
           lowStockCount: ingredientsRes?.summary?.lowStockCount ?? 0,
           outOfStockCount: ingredientsRes?.summary?.outOfStockCount ?? 0,
         });
-      } catch (err) {
-        if (err?.name === 'AbortError' || signal?.aborted) return;
-        setError(extractApiError(err, 'Unable to load authoritative catalog summary.'));
-      } finally {
-        if (!signal?.aborted) setLoading(false);
+      } else if (catalogResult.reason?.name !== 'AbortError') {
+        setError(extractApiError(catalogResult.reason, 'Unable to load authoritative catalog summary.'));
+      }
+
+      if (adminCommerceClient) {
+        if (commerceResult.status === 'fulfilled') {
+          const payload = commerceResult.value;
+          const ov = payload && payload.overview ? payload.overview : null;
+          if (ov) {
+            setCommerceOverview(ov);
+          } else {
+            setCommerceOverview(null);
+            setCommerceError('Commerce overview returned an unexpected payload.');
+          }
+        } else if (commerceResult.reason?.name !== 'AbortError') {
+          setCommerceOverview(null);
+          setCommerceError(
+            extractApiError(
+              commerceResult.reason,
+              'Live commerce overview metrics are currently unavailable.'
+            )
+          );
+        }
+      }
+
+      if (!signal?.aborted) {
+        setLoading(false);
+        setCommerceLoading(false);
       }
     },
-    [adminClient]
+    [adminClient, adminCommerceClient]
   );
 
   useEffect(() => {
@@ -142,6 +185,14 @@ export function AdminOverviewPanel({ adminClient, refreshToken }) {
     });
     return () => controller.abort();
   }, [loadSummary, refreshToken]);
+
+  const ovCurrency = commerceOverview?.currency || 'INR';
+  const hasReconciliationAlerts =
+    (commerceOverview?.reconciliationAlertsCount ?? 0) > 0 ||
+    (commerceOverview?.unresolvedLatePaymentPaise ?? 0) > 0 ||
+    (commerceOverview?.unresolvedDuplicateCapturePaise ?? 0) > 0;
+  const hasExpiredActiveReservations =
+    (commerceOverview?.expiredActiveReservationsCount ?? 0) > 0;
 
   return (
     <>
@@ -157,6 +208,73 @@ export function AdminOverviewPanel({ adminClient, refreshToken }) {
               >
                 Retry
               </button>
+            </div>
+          </AlertBanner>
+        </div>
+      )}
+
+      {commerceError && (
+        <div style={{ marginBottom: '16px' }} data-testid="admin-commerce-overview-error">
+          <AlertBanner variant="warning" title="Live Commerce Overview Unavailable">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span>
+                {commerceError} Unavailable commerce metrics are shown as unavailable rather than zero.
+              </span>
+              <button
+                type="button"
+                className="pr-btn pr-btn--ghost pr-btn--sm"
+                onClick={() => loadSummary()}
+              >
+                Retry
+              </button>
+            </div>
+          </AlertBanner>
+        </div>
+      )}
+
+      {hasReconciliationAlerts && (
+        <div style={{ marginBottom: '16px' }} data-testid="admin-overview-reconciliation-alert">
+          <AlertBanner variant="warning" title="Payment Reconciliation Attention Required">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span>
+                <strong>{commerceOverview.reconciliationAlertsCount}</strong> order(s) have active
+                reconciliation flags (unresolved late payments:{' '}
+                <strong>{formatCurrency(commerceOverview.unresolvedLatePaymentPaise, ovCurrency)}</strong>
+                ; unresolved duplicate captures:{' '}
+                <strong>{formatCurrency(commerceOverview.unresolvedDuplicateCapturePaise, ovCurrency)}</strong>
+                ). Review in Payments before taking refund action.
+              </span>
+              {typeof onNavigateModule === 'function' && (
+                <button
+                  type="button"
+                  className="pr-btn pr-btn--ghost pr-btn--sm"
+                  onClick={() => onNavigateModule('payments')}
+                >
+                  Open Payments
+                </button>
+              )}
+            </div>
+          </AlertBanner>
+        </div>
+      )}
+
+      {hasExpiredActiveReservations && (
+        <div style={{ marginBottom: '16px' }} data-testid="admin-overview-expired-reservations-alert">
+          <AlertBanner variant="warning" title="Expired Reservations Pending Sweep">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span>
+                <strong>{commerceOverview.expiredActiveReservationsCount}</strong> active inventory
+                reservation(s) have passed their 15-minute hold deadline and are not yet released.
+              </span>
+              {typeof onNavigateModule === 'function' && (
+                <button
+                  type="button"
+                  className="pr-btn pr-btn--ghost pr-btn--sm"
+                  onClick={() => onNavigateModule('reservations')}
+                >
+                  Open Reservations
+                </button>
+              )}
             </div>
           </AlertBanner>
         </div>
@@ -216,26 +334,124 @@ export function AdminOverviewPanel({ adminClient, refreshToken }) {
         </div>
       </div>
 
-      <div className="pr-stats-grid" style={{ marginTop: '14px' }} aria-label="Upcoming Phase 05 modules">
+      <div className="pr-stats-grid" style={{ marginTop: '14px' }} aria-label="Live commerce operations metrics">
         <div className="pr-stat-card">
           <div className="pr-stat-label">Active Orders</div>
-          <div className="pr-stat-value">—</div>
+          <div className="pr-stat-value" data-testid="admin-stat-active-orders">
+            {commerceLoading
+              ? '…'
+              : commerceOverview
+                ? commerceOverview.activeOrdersCount
+                : 'Unavailable'}
+          </div>
           <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
-            Pending Phase 05 Order API
+            {commerceOverview
+              ? `${commerceOverview.awaitingPaymentCount} awaiting payment · ${commerceOverview.paidOrdersCount} paid non-cancelled`
+              : 'Live from GET /api/admin/commerce/overview'}
           </p>
         </div>
+
         <div className="pr-stat-card">
-          <div className="pr-stat-label">Verified Revenue</div>
-          <div className="pr-stat-value">—</div>
+          <div className="pr-stat-label">Confirmed Paid Sales</div>
+          <div className="pr-stat-value" data-testid="admin-stat-verified-revenue">
+            {commerceLoading
+              ? '…'
+              : commerceOverview
+                ? formatCurrency(commerceOverview.verifiedRevenuePaise, ovCurrency)
+                : 'Unavailable'}
+          </div>
           <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
-            Pending Phase 05 Payment API
+            Gross captured non-cancelled order totals (excludes unpaid, refunded, late &amp; duplicate captures)
           </p>
         </div>
+
+        <div className="pr-stat-card">
+          <div className="pr-stat-label">Processed Refunds</div>
+          <div className="pr-stat-value" data-testid="admin-stat-processed-refunds">
+            {commerceLoading
+              ? '…'
+              : commerceOverview
+                ? formatCurrency(commerceOverview.processedRefundsPaise, ovCurrency)
+                : 'Unavailable'}
+          </div>
+          <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
+            Confirmed primary payment refunds settled by provider
+          </p>
+        </div>
+
         <div className="pr-stat-card">
           <div className="pr-stat-label">Active Reservations</div>
-          <div className="pr-stat-value">—</div>
+          <div
+            className="pr-stat-value"
+            data-testid="admin-stat-active-reservations"
+            style={{ color: hasExpiredActiveReservations ? '#ffd166' : undefined }}
+          >
+            {commerceLoading
+              ? '…'
+              : commerceOverview
+                ? commerceOverview.activeReservationsCount
+                : 'Unavailable'}
+          </div>
           <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
-            Pending Phase 05 Reservation API
+            {commerceOverview
+              ? `${commerceOverview.expiredActiveReservationsCount} expired awaiting sweep`
+              : 'Live inventory holds awaiting payment or sweep'}
+          </p>
+        </div>
+      </div>
+
+      <div className="pr-stats-grid" style={{ marginTop: '14px' }} aria-label="Reconciliation and exception metrics">
+        <div className="pr-stat-card">
+          <div className="pr-stat-label">Reconciliation Alerts</div>
+          <div
+            className="pr-stat-value"
+            data-testid="admin-stat-reconciliation-alerts"
+            style={{ color: (commerceOverview?.reconciliationAlertsCount ?? 0) > 0 ? '#ff9090' : undefined }}
+          >
+            {commerceLoading
+              ? '…'
+              : commerceOverview
+                ? commerceOverview.reconciliationAlertsCount
+                : 'Unavailable'}
+          </div>
+          <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
+            Orders or payments flagged late, duplicate, or uncertain
+          </p>
+        </div>
+
+        <div className="pr-stat-card">
+          <div className="pr-stat-label">Unresolved Late Payments</div>
+          <div
+            className="pr-stat-value"
+            data-testid="admin-stat-unresolved-late"
+            style={{ color: (commerceOverview?.unresolvedLatePaymentPaise ?? 0) > 0 ? '#ffd166' : undefined }}
+          >
+            {commerceLoading
+              ? '…'
+              : commerceOverview
+                ? formatCurrency(commerceOverview.unresolvedLatePaymentPaise, ovCurrency)
+                : 'Unavailable'}
+          </div>
+          <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
+            Captured after hold expiration — refund required (never enters kitchen)
+          </p>
+        </div>
+
+        <div className="pr-stat-card">
+          <div className="pr-stat-label">Unresolved Duplicate Captures</div>
+          <div
+            className="pr-stat-value"
+            data-testid="admin-stat-unresolved-duplicate"
+            style={{ color: (commerceOverview?.unresolvedDuplicateCapturePaise ?? 0) > 0 ? '#ff9090' : undefined }}
+          >
+            {commerceLoading
+              ? '…'
+              : commerceOverview
+                ? formatCurrency(commerceOverview.unresolvedDuplicateCapturePaise, ovCurrency)
+                : 'Unavailable'}
+          </div>
+          <p className="pr-muted" style={{ fontSize: '12px', marginTop: '4px' }}>
+            Tracked secondary captures awaiting reconciliation (overflow captures tracked per payment)
           </p>
         </div>
       </div>
@@ -247,9 +463,9 @@ export function AdminOverviewPanel({ adminClient, refreshToken }) {
             type="button"
             className="pr-btn pr-btn--ghost pr-btn--sm"
             onClick={() => loadSummary()}
-            disabled={loading}
+            disabled={loading || commerceLoading}
           >
-            {loading ? 'Refreshing…' : 'Refresh Metrics'}
+            {loading || commerceLoading ? 'Refreshing…' : 'Refresh Metrics'}
           </button>
         </div>
         <div className="pr-table-wrap">
@@ -286,7 +502,7 @@ export function AdminOverviewPanel({ adminClient, refreshToken }) {
                   <code>Order</code>, <code>Payment</code>, <code>Reservation</code>
                 </td>
                 <td>
-                  <span className="pr-preview-tag">Upcoming Phase 05</span>
+                  <span className="pr-status-dot">Live (Phase 05 — Step 25 &amp; 27)</span>
                 </td>
               </tr>
             </tbody>
@@ -2246,9 +2462,9 @@ export function AdminStockMovementsPanel({ adminClient, refreshToken }) {
           }}
         >
           <option value="all">All Movement Types</option>
-          {MOVEMENT_TYPES.map((mt) => (
-            <option key={mt} value={mt}>
-              {mt}
+          {MOVEMENT_TYPE_OPTIONS.map((mt) => (
+            <option key={mt.value} value={mt.value}>
+              {mt.label}
             </option>
           ))}
         </select>

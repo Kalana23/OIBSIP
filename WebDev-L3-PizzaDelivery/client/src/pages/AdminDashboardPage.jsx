@@ -3,58 +3,47 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { AlertBanner } from '../components/AlertBanner';
 import { createAdminCatalogClient } from '../services/adminCatalogClient';
+import { createAdminCommerceClient } from '../services/adminCommerceClient';
 import {
   AdminIngredientsPanel,
   AdminOverviewPanel,
   AdminPizzasPanel,
   AdminStockMovementsPanel,
 } from '../components/admin/AdminCatalogPanels';
+import {
+  AdminOrdersPanel,
+  AdminPaymentsPanel,
+  AdminReservationsPanel,
+} from '../components/admin/AdminCommercePanels';
 
 const ADMIN_MODULES = [
   { id: 'overview', label: 'Overview' },
+  { id: 'orders', label: 'Order Management' },
+  { id: 'payments', label: 'Payments' },
+  { id: 'reservations', label: 'Reservations' },
   { id: 'pizzas', label: 'Pizza Management' },
   { id: 'inventory', label: 'Ingredient Inventory' },
   { id: 'stock-movements', label: 'Stock Movements' },
-  { id: 'orders', label: 'Order Management' },
   { id: 'customers', label: 'Customer Management' },
-  { id: 'payments', label: 'Payments' },
-  { id: 'reservations', label: 'Reservations' },
   { id: 'reports', label: 'Reports & Analytics' },
   { id: 'settings', label: 'Settings' },
 ];
 
 const PENDING_MODULE_SCHEMAS = {
-  orders: {
-    title: 'Order Management Queue',
-    model: 'Order.js',
-    columns: ['Order Number', 'Customer', 'Payment Status', 'Fulfillment Status', 'Total'],
-  },
   customers: {
     title: 'Customer Directory',
     model: 'User.js',
     columns: ['Full Name', 'Email', 'Verified', 'Role', 'Account Status'],
   },
-  payments: {
-    title: 'Payment Verification Ledger',
-    model: 'Payment.js',
-    columns: ['Gateway', 'Order Ref', 'Amount', 'Verification Status', 'Recorded At'],
-  },
-  reservations: {
-    title: 'Inventory Reservations',
-    model: 'Reservation.js',
-    columns: ['Order Ref', 'Reserved Items', 'Status', 'Expires At'],
-  },
 };
 
-export function AdminDashboardPage({ adminClient: injectedAdminClient = null }) {
-  const { user, client: authClient } = useAuth();
+function AdminDashboardWorkspace({
+  user,
+  adminClient,
+  adminCommerceClient,
+}) {
   const [activeModule, setActiveModule] = useState('overview');
   const [refreshToken, setRefreshToken] = useState(0);
-
-  const adminClient = useMemo(
-    () => injectedAdminClient || createAdminCatalogClient(authClient),
-    [injectedAdminClient, authClient]
-  );
 
   const handleDataMutated = useCallback(() => {
     setRefreshToken((n) => n + 1);
@@ -75,14 +64,14 @@ export function AdminDashboardPage({ adminClient: injectedAdminClient = null }) 
             <strong>admin</strong> authorization.
           </p>
         </div>
-        <span className="pr-status-dot">Catalog &amp; Inventory APIs Active</span>
+        <span className="pr-status-dot">Catalog, Inventory &amp; Commerce APIs Active</span>
       </div>
 
-      <AlertBanner variant="info" title="Server-Enforced Authorization & Live Audit Integrity">
+      <AlertBanner variant="info" title="Server-Enforced Authorization & Live Operations Integrity">
         Administrator access is enforced live via <code>GET /api/auth/me</code> and protected{' '}
         <code>/api/admin/*</code> endpoints with memory-only access tokens and CSRF protection.
-        Catalog, inventory, and stock movement panels are live; Phase 05 order, payment, and
-        reservation modules remain honestly marked pending.
+        Overview, Orders, Payments, Reservations, Catalog, Inventory, and Stock Movement modules are
+        live; Customer Directory, Reports, and Settings remain honestly marked pending.
       </AlertBanner>
 
       <div className="pr-dashboard-layout">
@@ -103,9 +92,38 @@ export function AdminDashboardPage({ adminClient: injectedAdminClient = null }) 
           </Link>
         </aside>
 
-        <div>
+        <div className="pr-admin-main-col">
           {activeModule === 'overview' && (
-            <AdminOverviewPanel adminClient={adminClient} refreshToken={refreshToken} />
+            <AdminOverviewPanel
+              adminClient={adminClient}
+              adminCommerceClient={adminCommerceClient}
+              refreshToken={refreshToken}
+              onNavigateModule={setActiveModule}
+            />
+          )}
+
+          {activeModule === 'orders' && (
+            <AdminOrdersPanel
+              adminCommerceClient={adminCommerceClient}
+              refreshToken={refreshToken}
+              onDataMutated={handleDataMutated}
+            />
+          )}
+
+          {activeModule === 'payments' && (
+            <AdminPaymentsPanel
+              adminCommerceClient={adminCommerceClient}
+              refreshToken={refreshToken}
+              onDataMutated={handleDataMutated}
+            />
+          )}
+
+          {activeModule === 'reservations' && (
+            <AdminReservationsPanel
+              adminCommerceClient={adminCommerceClient}
+              refreshToken={refreshToken}
+              onDataMutated={handleDataMutated}
+            />
           )}
 
           {activeModule === 'pizzas' && (
@@ -129,7 +147,7 @@ export function AdminDashboardPage({ adminClient: injectedAdminClient = null }) 
                     Aligned with <code>server/models/{pendingSchema.model}</code>
                   </p>
                 </div>
-                <span className="pr-preview-tag">Upcoming Phase 05</span>
+                <span className="pr-preview-tag">Upcoming Admin Module</span>
               </div>
 
               <div className="pr-table-wrap">
@@ -147,8 +165,7 @@ export function AdminDashboardPage({ adminClient: injectedAdminClient = null }) 
                         colSpan={pendingSchema.columns.length}
                         style={{ textAlign: 'center', padding: '32px', color: 'var(--pr-muted)' }}
                       >
-                        No live backend records connected yet for {pendingSchema.title}. Phase 05
-                        order, payment, and reservation endpoints are not yet activated.
+                        No live backend records connected yet for {pendingSchema.title}.
                       </td>
                     </tr>
                   </tbody>
@@ -160,19 +177,51 @@ export function AdminDashboardPage({ adminClient: injectedAdminClient = null }) 
           {(activeModule === 'reports' || activeModule === 'settings') && (
             <section className="pr-glass-card pr-empty-state">
               <span className="pr-preview-tag" style={{ marginBottom: '12px' }}>
-                Upcoming Admin Module (Phase 05)
+                Upcoming Admin Module
               </span>
               <h2 style={{ fontSize: '22px', marginBottom: '8px' }}>
                 {activeModule === 'reports' ? 'Reports & Analytics' : 'System Settings'}
               </h2>
               <p className="pr-muted">
-                Real reporting aggregates and operational settings will connect once Phase 05 order
-                and payment APIs are implemented.
+                Extended analytics exports and operational settings are scheduled for a future
+                enhancement. Live operational metrics are already available in the Overview tab.
               </p>
             </section>
           )}
         </div>
       </div>
     </div>
+  );
+}
+
+export function AdminDashboardPage({
+  adminClient: injectedAdminClient = null,
+  adminCommerceClient: injectedAdminCommerceClient = null,
+}) {
+  const { user, client: authClient } = useAuth();
+
+  const adminClient = useMemo(
+    () => injectedAdminClient || createAdminCatalogClient(authClient),
+    [injectedAdminClient, authClient]
+  );
+
+  const adminCommerceClient = useMemo(
+    () => injectedAdminCommerceClient || createAdminCommerceClient(authClient),
+    [injectedAdminCommerceClient, authClient]
+  );
+
+  if (!user || user.role !== 'admin') {
+    return null;
+  }
+
+  // Keyed on user.id so logout, account switch, or role revocation immediately
+  // unmounts the workspace, aborting in-flight requests and clearing all private admin state.
+  return (
+    <AdminDashboardWorkspace
+      key={user.id || user.email}
+      user={user}
+      adminClient={adminClient}
+      adminCommerceClient={adminCommerceClient}
+    />
   );
 }
